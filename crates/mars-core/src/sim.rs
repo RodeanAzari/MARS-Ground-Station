@@ -5,6 +5,7 @@
 //! does not predict how our rocket will fly.
 
 use crate::frame;
+use crate::geo::EARTH_RADIUS_M;
 use crate::packet::{FixType, FlightPacket, Message, Phase, Telemetry};
 use std::f64::consts::{PI, TAU};
 use thiserror::Error;
@@ -13,7 +14,6 @@ use thiserror::Error;
 const SITE_LAT: f64 = 48.4758;
 const SITE_LON: f64 = -81.3305;
 const SITE_ELEVATION_M: f64 = 295.0;
-const EARTH_RADIUS_M: f64 = 6_371_000.0;
 
 const UNIT_ID: u8 = 7;
 const PACKET_INTERVAL_MS: u32 = 2000;

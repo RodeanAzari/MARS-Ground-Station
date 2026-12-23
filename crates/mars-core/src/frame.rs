@@ -42,19 +42,20 @@ pub struct DecodeCounts {
     pub unknown_type: u64,
     pub unsupported_version: u64,
     pub out_of_range: u64,
+    pub bad_line: u64,
 }
 
 impl DecodeCounts {
-    fn add(&mut self, result: &Result<Message, DecodeError>) {
-        let counter = match result {
-            Ok(_) => &mut self.ok,
-            Err(DecodeError::Overflow) => &mut self.overflow,
-            Err(DecodeError::Cobs) => &mut self.cobs,
-            Err(DecodeError::Crc) => &mut self.crc,
-            Err(DecodeError::WrongLength(_)) => &mut self.wrong_length,
-            Err(DecodeError::UnknownType(_)) => &mut self.unknown_type,
-            Err(DecodeError::UnsupportedVersion(_)) => &mut self.unsupported_version,
-            Err(DecodeError::OutOfRange(_)) => &mut self.out_of_range,
+    pub(crate) fn add_error(&mut self, error: &DecodeError) {
+        let counter = match error {
+            DecodeError::Overflow => &mut self.overflow,
+            DecodeError::Cobs => &mut self.cobs,
+            DecodeError::Crc => &mut self.crc,
+            DecodeError::WrongLength(_) => &mut self.wrong_length,
+            DecodeError::UnknownType(_) => &mut self.unknown_type,
+            DecodeError::UnsupportedVersion(_) => &mut self.unsupported_version,
+            DecodeError::OutOfRange(_) => &mut self.out_of_range,
+            DecodeError::BadLine(_) => &mut self.bad_line,
         };
         *counter += 1;
     }
@@ -67,6 +68,7 @@ impl DecodeCounts {
             + self.unknown_type
             + self.unsupported_version
             + self.out_of_range
+            + self.bad_line
     }
 }
 
@@ -95,7 +97,10 @@ impl FrameDecoder {
         let mut results = Vec::new();
         for &byte in bytes {
             if let Some(result) = self.push_byte(byte) {
-                self.counts.add(&result);
+                match &result {
+                    Ok(_) => self.counts.ok += 1,
+                    Err(error) => self.counts.add_error(error),
+                }
                 results.push(result);
             }
         }

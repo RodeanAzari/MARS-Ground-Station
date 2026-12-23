@@ -2,6 +2,9 @@
 //! Time is always passed in, so replay and tests are deterministic.
 
 pub mod frame;
+pub mod geo;
 pub mod packet;
 pub mod rawlog;
+pub mod reading;
 pub mod sim;
+pub mod text;

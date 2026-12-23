@@ -32,6 +32,8 @@ pub enum DecodeError {
     UnsupportedVersion(u8),
     #[error("{0} out of range")]
     OutOfRange(&'static str),
+    #[error("unreadable text line: {0}")]
+    BadLine(&'static str),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +45,11 @@ pub enum FixType {
 }
 
 impl FixType {
+    /// Whether the position was really measured.
+    pub fn is_valid(self) -> bool {
+        matches!(self, Self::Fix2D | Self::Fix3D)
+    }
+
     /// Only the low two bits are used, so every input maps to a fix type.
     fn from_bits(bits: u8) -> Self {
         match bits & 0b11 {

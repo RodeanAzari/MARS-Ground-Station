@@ -45,7 +45,21 @@ final XOR. The check value for `"123456789"` is `0x29B1`.
 | `0x10` set frequency | app to receiver | frequency u32 (Hz) |
 | `0x11` get status | app to receiver | empty |
 
-## How the app decodes
+## Prototype text format
+
+One line per packet at 115200 baud, ending in a line feed:
+
+```
+seq,fixType,satellites,latitude,longitude,altitude_m,RSSI=-57.00,SNR=9.50
+```
+
+- A line that starts with a digit and contains a comma is telemetry. Any other
+  line is shown as a receiver message.
+- Telemetry on the first line after connecting is dropped. Text has no
+  checksum, so a line cut at the front (`42,3,...` to `2,3,...`) looks valid.
+- With fix type 0 or 1 the coordinates and altitude are ignored.
+
+## How the app decodes the binary format
 
 1. Split on `0x00`. Empty frames are ignored.
 2. After 256 bytes without a `0x00`, count one overflow and skip to the next
