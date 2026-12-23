@@ -6,5 +6,7 @@ pub mod geo;
 pub mod packet;
 pub mod rawlog;
 pub mod reading;
+pub mod session;
 pub mod sim;
+pub mod state;
 pub mod text;
