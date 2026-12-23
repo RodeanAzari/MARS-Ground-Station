@@ -13,7 +13,8 @@ fn simulate_writes_a_log_that_decodes_to_the_same_packets() {
     std::fs::create_dir_all(&folder).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_mars"))
         .args([
-            "simulate", "--seed", "5", "--loss", "0.2", "--noise", "4", "--wind", "3",
+            "simulate", "--speed", "max", "--seed", "5", "--loss", "0.2", "--noise", "4", "--wind",
+            "3",
         ])
         .current_dir(&folder)
         .output()

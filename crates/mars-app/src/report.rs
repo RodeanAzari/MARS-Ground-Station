@@ -1,4 +1,4 @@
-//! Plain text output for `replay` and `simulate`.
+//! How values are written, on the dashboard and as plain text.
 
 use mars_core::packet::{FixType, Phase};
 use mars_core::reading::DescentRate;
@@ -6,19 +6,19 @@ use mars_core::session::{Event, Session};
 use mars_core::state::{FlightState, Update};
 
 /// A value the tracker did not send is `--`, never zero.
-fn or_dashes<T>(value: Option<T>, show: impl Fn(T) -> String) -> String {
+pub fn or_dashes<T>(value: Option<T>, show: impl Fn(T) -> String) -> String {
     value.map_or_else(|| "--".to_owned(), show)
 }
 
-fn seconds(ms: u32) -> String {
+pub fn seconds(ms: u32) -> String {
     format!("{:.1} s", f64::from(ms) / 1000.0)
 }
 
-fn percent(fraction: f64) -> String {
+pub fn percent(fraction: f64) -> String {
     format!("{:.1} %", fraction * 100.0)
 }
 
-fn position(state: &FlightState) -> String {
+pub fn position(state: &FlightState) -> String {
     or_dashes(state.position(), |p| format!("{:.7}, {:.7}", p.lat, p.lon))
 }
 
@@ -26,39 +26,48 @@ fn altitude(state: &FlightState) -> String {
     or_dashes(state.altitude_msl_m(), |m| format!("{m:.0} m MSL"))
 }
 
+pub fn phase(phase: Phase) -> String {
+    match phase {
+        Phase::Pad => "PAD",
+        Phase::Boost => "BOOST",
+        Phase::Coast => "COAST",
+        Phase::Descent => "DESCENT",
+        Phase::Landed => "LANDED",
+    }
+    .to_owned()
+}
+
+pub fn fix(fix: FixType) -> &'static str {
+    match fix {
+        FixType::None => "NO FIX",
+        FixType::DeadReckoning => "DR",
+        FixType::Fix2D => "2D",
+        FixType::Fix3D => "3D",
+    }
+}
+
+pub fn descent(rate: DescentRate) -> String {
+    match rate {
+        // Rounding would show a tiny upward speed as "-0.0".
+        DescentRate::Exact(ms) if ms.abs() < 0.05 => "0.0 m/s".to_owned(),
+        DescentRate::Exact(ms) => format!("{ms:.1} m/s"),
+        DescentRate::AtLeast(ms) => format!("{ms:.0} m/s or faster"),
+    }
+}
+
 /// One line per packet from our tracker.
 pub fn packet(now_ms: u32, event: &Event, state: &FlightState) {
     let Event::Telemetry(reading, Update::Accepted | Update::Restarted) = event else {
         return;
     };
-    let phase = or_dashes(reading.phase, |phase| {
-        match phase {
-            Phase::Pad => "PAD",
-            Phase::Boost => "BOOST",
-            Phase::Coast => "COAST",
-            Phase::Descent => "DESCENT",
-            Phase::Landed => "LANDED",
-        }
-        .to_owned()
-    });
-    let fix = match reading.fix {
-        FixType::None => "NO FIX",
-        FixType::DeadReckoning => "DR",
-        FixType::Fix2D => "2D",
-        FixType::Fix3D => "3D",
-    };
-    let descent = or_dashes(reading.descent, |rate| match rate {
-        DescentRate::Exact(ms) => format!("{ms:.1} m/s"),
-        DescentRate::AtLeast(ms) => format!("{ms:.0} m/s or faster"),
-    });
     println!(
         "{:>8}  seq {:<5} {:<7} {:<6} alt {:<11} descent {:<10} pos {:<24} fix age {:<7} RSSI {:.0} dBm",
         seconds(now_ms),
         reading.seq,
-        phase,
-        fix,
+        or_dashes(reading.phase, phase),
+        fix(reading.fix),
         altitude(state),
-        descent,
+        or_dashes(reading.descent, descent),
         position(state),
         or_dashes(state.fix_age_ms(now_ms), seconds),
         reading.rssi_dbm,
@@ -66,15 +75,14 @@ pub fn packet(now_ms: u32, event: &Event, state: &FlightState) {
 }
 
 /// Anything the user should know that isn't ordinary telemetry.
-pub fn problem(now_ms: u32, event: &Event) {
-    let at = seconds(now_ms);
+pub fn notice(event: &Event) -> Option<String> {
     match event {
         Event::Telemetry(_, Update::Restarted) => {
-            println!("{at:>8}  NOTICE: the tracker restarted; loss count starts again");
+            Some("NOTICE: the tracker restarted; loss count starts again".to_owned())
         }
-        Event::ReceiverMessage(text) => println!("{at:>8}  receiver: {text}"),
-        Event::Error(error) => println!("{at:>8}  decode error: {error}"),
-        Event::Telemetry(..) | Event::Status { .. } => {}
+        Event::ReceiverMessage(text) => Some(format!("receiver: {text}")),
+        Event::Error(error) => Some(format!("decode error: {error}")),
+        Event::Telemetry(..) | Event::Status { .. } => None,
     }
 }
 

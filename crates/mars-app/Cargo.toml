@@ -13,6 +13,10 @@ path = "src/main.rs"
 anyhow = "1"
 clap = { version = "4.6", features = ["derive"] }
 mars-core = { path = "../mars-core" }
+ratatui = "0.30"
+serde = { version = "1", features = ["derive"] }
+serialport = { version = "4.10", default-features = false }
+toml = "1"
 
 [lints]
 workspace = true

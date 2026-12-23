@@ -44,7 +44,10 @@ fn text_log(folder: &Path) -> PathBuf {
 #[test]
 fn replay_ends_with_the_same_summary_as_the_simulation() {
     let folder = temp_folder("replay-same");
-    let simulated = stdout(&mars(&folder, &["simulate", "--seed", "3"]));
+    let simulated = stdout(&mars(
+        &folder,
+        &["simulate", "--seed", "3", "--speed", "max"],
+    ));
     let log = std::fs::read_dir(folder.join("logs"))
         .unwrap()
         .next()
@@ -119,5 +122,19 @@ fn damaged_and_wrong_files_are_explained() {
     let other = replay(b"not a log at all");
     assert!(!other.status.success());
     assert!(error(&other).contains("not a MARS log"));
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_mistake_in_the_config_stops_the_program_with_a_reason() {
+    let folder = temp_folder("bad-config");
+    std::fs::write(folder.join("mars.toml"), "[tracker]\nunitid = 7\n").unwrap();
+    let output = mars(&folder, &["simulate", "--speed", "max"]);
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        error.contains("mars.toml") && error.contains("unitid"),
+        "{error}"
+    );
     std::fs::remove_dir_all(&folder).unwrap();
 }
