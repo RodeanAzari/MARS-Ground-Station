@@ -15,8 +15,8 @@ use kalman::Kalman;
 use line_fit::LineFit;
 use std::fmt::Debug;
 
-// Noise settings. NOT TUNED YET: the 95 % area holds only about 68 % of the
-// true landing points 60 s before landing (examples/tune.rs measures it).
+// Noise settings, tuned on simulated flights so that the area holds the true
+// landing point about 95 % of the time. See docs/landing-estimator.md.
 
 /// Standard deviation of a GPS position in metres.
 const GPS_HORIZONTAL_M: f64 = 4.0;
@@ -27,6 +27,12 @@ const DESCENT_RATE_MS: f64 = 0.3;
 const WIND_CHANGE: f64 = 0.05;
 /// Relative error of the descent rates we assume for the rest of the way.
 const RATE_ERROR: f64 = 0.10;
+/// Wind is weaker near the ground, so the rocket drifts less far than its
+/// speed now suggests. Relative error of the drift until the next parachute
+/// stage or the ground, and of the drift under a main parachute that is still
+/// to open. The second is larger because that air is further below.
+const WIND_WEAKENS: f64 = 0.05;
+const WIND_WEAKENS_MAIN: f64 = 0.27;
 
 /// 95 % of a two-dimensional normal distribution lies within this many
 /// standard deviations: sqrt(-2 ln 0.05).
@@ -213,8 +219,10 @@ fn predict(
         + (main_s * RATE_ERROR).powi(2)
         + now_s * now_s * up.velocity_var / (rate * rate);
 
+    let drift_var = time_var + (now_s * WIND_WEAKENS + main_s * WIND_WEAKENS_MAIN).powi(2);
+
     let variance =
-        |axis: &Axis| axis.position_var_after(time_s) + axis.velocity * axis.velocity * time_var;
+        |axis: &Axis| axis.position_var_after(time_s) + axis.velocity * axis.velocity * drift_var;
     let radius_m = RADIUS_95 * ((variance(east) + variance(north)) / 2.0).sqrt();
     let east_m = east.position + east.velocity * time_s;
     let north_m = north.position + north.velocity * time_s;
@@ -232,3 +240,6 @@ fn predict(
         single_stage: main.is_none(),
     })
 }
+
+#[cfg(test)]
+mod tests;
