@@ -91,7 +91,7 @@ fn main() -> Result<()> {
                 Format::Text => StreamFormat::Text,
             };
             let clock = Clock::start(Speed::Times(1.0));
-            let source = Source::live(port.clone(), Recorder::new(format)?, clock);
+            let source = Source::live(port.clone(), Recorder::new("logs", format)?, clock);
             let session = Session::new(format, config.state()?);
             show(source, session, &config, format!("LIVE {port}"), "map")
         }
@@ -136,7 +136,9 @@ fn main() -> Result<()> {
                 ..StateConfig::default()
             };
             let session = Session::new(StreamFormat::Binary, state);
-            let recorder = Recorder::new(StreamFormat::Binary)?;
+            // Kept apart, so that a simulation can't end up in a report as a
+            // real flight.
+            let recorder = Recorder::new("logs-simulation", StreamFormat::Binary)?;
             let source = Source::play(reads, Some(recorder), Clock::start(speed));
             let title = "SIMULATION, NOT LIVE".to_owned();
             show(source, session, &config, title, "map-simulation")

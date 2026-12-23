@@ -10,8 +10,6 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// Logs go in this folder, inside the folder the app is started from.
-const LOG_FOLDER: &str = "logs";
 const BAUD_RATE: u32 = 115_200;
 const READ_TIMEOUT: Duration = Duration::from_millis(100);
 const RETRY_EVERY: Duration = Duration::from_secs(1);
@@ -247,12 +245,13 @@ pub struct Recorder {
 }
 
 impl Recorder {
-    pub fn new(format: StreamFormat) -> anyhow::Result<Self> {
+    /// `folder` is inside the folder the app is started from.
+    pub fn new(folder: &str, format: StreamFormat) -> anyhow::Result<Self> {
         let since_1970 = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| anyhow::anyhow!("the system clock is set before 1970"))?;
         Ok(Self {
-            folder: PathBuf::from(LOG_FOLDER),
+            folder: PathBuf::from(folder),
             start_unix_ms: i64::try_from(since_1970.as_millis())?,
             format,
             file: None,
@@ -338,7 +337,7 @@ mod tests {
     fn recorder(folder: PathBuf) -> Recorder {
         Recorder {
             folder,
-            ..Recorder::new(StreamFormat::Text).unwrap()
+            ..Recorder::new("", StreamFormat::Text).unwrap()
         }
     }
 

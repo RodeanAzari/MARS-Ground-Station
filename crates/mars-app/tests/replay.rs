@@ -48,7 +48,7 @@ fn replay_ends_with_the_same_summary_as_the_simulation() {
         &folder,
         &["simulate", "--seed", "3", "--speed", "max"],
     ));
-    let log = std::fs::read_dir(folder.join("logs"))
+    let log = std::fs::read_dir(folder.join("logs-simulation"))
         .unwrap()
         .next()
         .unwrap()

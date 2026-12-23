@@ -21,7 +21,9 @@ fn a_simulated_flight_leaves_a_map_and_can_be_exported() {
     assert!(map.contains("SIMULATION, NOT LIVE") && map.contains("Track"));
     assert!(folder.join("map-simulation/open_me.kml").exists());
 
-    let log = std::fs::read_dir(folder.join("logs")).unwrap().next();
+    let log = std::fs::read_dir(folder.join("logs-simulation"))
+        .unwrap()
+        .next();
     let log = log.unwrap().unwrap().path();
     let shown = mars(&["export", log.to_str().unwrap(), "--out", "report/today"]);
     assert!(shown.contains("126 packets received, 16 lost"), "{shown}");

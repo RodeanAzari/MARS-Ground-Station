@@ -21,7 +21,7 @@ fn simulate_writes_a_log_that_decodes_to_the_same_packets() {
         .unwrap();
     assert!(output.status.success(), "{output:?}");
 
-    let logs: Vec<_> = std::fs::read_dir(folder.join("logs"))
+    let logs: Vec<_> = std::fs::read_dir(folder.join("logs-simulation"))
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .collect();
