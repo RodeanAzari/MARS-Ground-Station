@@ -1,5 +1,6 @@
 //! How values are written, on the dashboard and as plain text.
 
+use mars_core::estimator::Landing;
 use mars_core::packet::{FixType, Phase};
 use mars_core::reading::DescentRate;
 use mars_core::session::{Event, Session};
@@ -20,6 +21,17 @@ pub fn percent(fraction: f64) -> String {
 
 pub fn position(state: &FlightState) -> String {
     or_dashes(state.position(), |p| format!("{:.7}, {:.7}", p.lat, p.lon))
+}
+
+pub const SINGLE_STAGE: &str = "SINGLE-STAGE ESTIMATE: main ignored";
+
+/// An area, never only a point.
+pub fn landing(landing: &Landing) -> String {
+    let center = landing.center;
+    format!(
+        "{:.7}, {:.7}   95 % radius {:.0} m",
+        center.lat, center.lon, landing.radius_m
+    )
 }
 
 fn altitude(state: &FlightState) -> String {
@@ -100,6 +112,16 @@ pub fn summary(session: &Session, now_ms: u32) {
     println!("from other units   {}", state.other_unit());
     println!("last position      {}", position(state));
     println!("last altitude      {}", altitude(state));
+    if let Some(landing) = session.predicted_landing() {
+        println!("landing area       {}", self::landing(landing));
+        println!(
+            "  predicted        {} before the end",
+            seconds(now_ms.saturating_sub(landing.made_ms))
+        );
+        if landing.single_stage {
+            println!("  {SINGLE_STAGE}");
+        }
+    }
     println!(
         "fix age at end     {}",
         or_dashes(state.fix_age_ms(now_ms), seconds)

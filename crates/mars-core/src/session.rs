@@ -1,7 +1,7 @@
 //! Bytes in, events and flight state out. Live reception, replay and the
 //! simulator all go through here, so they cannot behave differently.
 
-use crate::estimator::LandingPredictor;
+use crate::estimator::{Landing, LandingPredictor};
 use crate::frame::{DecodeCounts, FrameDecoder};
 use crate::packet::{DecodeError, Message, StatusResult};
 use crate::rawlog::StreamFormat;
@@ -90,6 +90,11 @@ impl Session {
                 })
                 .collect(),
         }
+    }
+
+    /// The last landing prediction, if there is one.
+    pub fn predicted_landing(&self) -> Option<&Landing> {
+        self.landing.as_ref()?.latest()
     }
 
     /// Call this when the connection was lost and is back.

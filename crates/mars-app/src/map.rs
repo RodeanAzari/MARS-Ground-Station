@@ -1,5 +1,6 @@
 //! Keeps the live map file up to date.
 
+use mars_core::estimator::Landing;
 use mars_core::kml;
 use mars_core::state::{FlightState, StateConfig};
 use std::fs;
@@ -27,12 +28,20 @@ impl LiveMap {
 
     /// Writes the map if something changed. Returns a message for the user
     /// when writing starts to work or starts to fail.
-    pub fn update(&mut self, now_ms: u32, state: &FlightState) -> Option<String> {
+    pub fn update(
+        &mut self,
+        now_ms: u32,
+        state: &FlightState,
+        landing: Option<&Landing>,
+    ) -> Option<String> {
+        // The landing area only changes when a packet arrives.
         let current = (state.packets(), *state.config());
         if self.written == Some(current) {
             return None;
         }
-        let result = self.write(now_ms, state).map_err(|e| e.to_string());
+        let result = self
+            .write(now_ms, state, landing)
+            .map_err(|e| e.to_string());
         if result.is_ok() {
             self.written = Some(current);
         }
@@ -47,7 +56,7 @@ impl LiveMap {
         Some(message)
     }
 
-    fn write(&self, now_ms: u32, state: &FlightState) -> io::Result<()> {
+    fn write(&self, now_ms: u32, state: &FlightState, landing: Option<&Landing>) -> io::Result<()> {
         if self.written.is_none() {
             fs::create_dir_all(&self.folder)?;
             fs::write(self.folder.join("open_me.kml"), kml::OPEN_ME)?;
@@ -55,7 +64,7 @@ impl LiveMap {
         // Renaming replaces the file in one step, so Google Earth never
         // reads half of it.
         let temporary = self.folder.join("live.kml.tmp");
-        fs::write(&temporary, kml::live(&self.title, now_ms, state))?;
+        fs::write(&temporary, kml::live(&self.title, now_ms, state, landing))?;
         fs::rename(&temporary, self.folder.join("live.kml"))
     }
 }
@@ -100,7 +109,7 @@ mod tests {
         let folder = temp_folder("map-atomic");
         let mut map = LiveMap::new(folder.clone(), "TEST".into());
         let mut state = FlightState::default();
-        let message = map.update(0, &state);
+        let message = map.update(0, &state, None);
         assert!(message.unwrap().contains("open_me.kml"));
 
         let done = AtomicBool::new(false);
@@ -119,13 +128,13 @@ mod tests {
             });
             for seq in 0..300 {
                 receive(&mut state, seq);
-                map.update(0, &state);
+                map.update(0, &state, None);
             }
             done.store(true, Ordering::Relaxed);
             assert!(reader.join().unwrap() > 0);
         });
         // A refused rename is retried, so the end result is complete.
-        map.update(0, &state);
+        map.update(0, &state, None);
         let text = fs::read_to_string(folder.join("live.kml")).unwrap();
         assert!(text.contains("-81.0000000,48.0000000,299.0"));
         fs::remove_dir_all(&folder).unwrap();
@@ -137,13 +146,13 @@ mod tests {
         let mut map = LiveMap::new(folder.clone(), "TEST".into());
         let mut state = FlightState::default();
         receive(&mut state, 1);
-        map.update(0, &state);
+        map.update(0, &state, None);
         let file = folder.join("live.kml");
         fs::remove_file(&file).unwrap();
-        map.update(0, &state);
+        map.update(0, &state, None);
         assert!(!file.exists(), "nothing changed");
         state.set_tripod_from_pad();
-        map.update(0, &state);
+        map.update(0, &state, None);
         assert!(fs::read_to_string(&file).unwrap().contains("Tripod"));
         fs::remove_dir_all(&folder).unwrap();
     }
@@ -154,10 +163,10 @@ mod tests {
         fs::write(&folder, "in the way").unwrap();
         let mut map = LiveMap::new(folder.clone(), "TEST".into());
         let state = FlightState::default();
-        assert!(map.update(0, &state).unwrap().contains("NOT WRITTEN"));
-        assert_eq!(map.update(0, &state), None);
+        assert!(map.update(0, &state, None).unwrap().contains("NOT WRITTEN"));
+        assert_eq!(map.update(0, &state, None), None);
         fs::remove_file(&folder).unwrap();
-        assert!(map.update(0, &state).unwrap().contains("open_me.kml"));
+        assert!(map.update(0, &state, None).unwrap().contains("open_me.kml"));
         assert!(folder.join("live.kml").exists());
         fs::remove_dir_all(&folder).unwrap();
     }

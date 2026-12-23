@@ -44,6 +44,9 @@ fn text_log(folder: &Path) -> PathBuf {
 #[test]
 fn replay_ends_with_the_same_summary_as_the_simulation() {
     let folder = temp_folder("replay-same");
+    // The simulator knows its own parachutes. A replay needs them from here.
+    let mars_toml = "[tracker]\nmain_deploy_agl_m = 300\nmain_descent_rate_ms = 6\n";
+    std::fs::write(folder.join("mars.toml"), mars_toml).unwrap();
     let simulated = stdout(&mars(
         &folder,
         &["simulate", "--seed", "3", "--speed", "max"],

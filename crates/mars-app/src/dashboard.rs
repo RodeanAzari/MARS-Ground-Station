@@ -48,7 +48,7 @@ pub fn run(source: Source, mut app: App, mut map: LiveMap) -> Result<()> {
     for input in source.stop() {
         app.handle(input);
     }
-    if let Some(message) = map.update(now_ms, &app.session.state) {
+    if let Some(message) = map.update(now_ms, &app.session.state, app.session.predicted_landing()) {
         println!("{message}");
     }
     println!("{}", app.title);
@@ -80,7 +80,9 @@ fn run_loop(
         }
         let now_ms = app.now_ms(source.clock.now_ms());
         app.update_alarms(now_ms);
-        if let Some(message) = map.update(now_ms, &app.session.state) {
+        if let Some(message) =
+            map.update(now_ms, &app.session.state, app.session.predicted_landing())
+        {
             app.message(message);
         }
         terminal.draw(|frame| app.draw(frame, now_ms))?;
@@ -345,9 +347,10 @@ impl App {
     }
 
     fn draw_flight(&self, frame: &mut Frame, area: Rect, now_ms: u32) {
-        let [values, radio, messages] = Layout::vertical([
+        let [values, radio, landing, messages] = Layout::vertical([
             Constraint::Length(6),
             Constraint::Length(8),
+            Constraint::Length(2),
             Constraint::Fill(1),
         ])
         .areas(area);
@@ -430,6 +433,7 @@ impl App {
         );
 
         self.draw_radio(frame, radio);
+        self.draw_landing(frame, landing, now_ms);
 
         // Only as many as fit, so that the newest is always visible.
         let block = Block::bordered().title(" MESSAGES ");
@@ -442,6 +446,37 @@ impl App {
             .map(|m| Line::from(m.as_str()))
             .collect();
         frame.render_widget(Paragraph::new(lines).block(block), messages);
+    }
+
+    fn draw_landing(&self, frame: &mut Frame, area: Rect, now_ms: u32) {
+        let lines = match self.session.predicted_landing() {
+            None => {
+                let reason = if self.session.landing.is_none() {
+                    "OFF in mars.toml"
+                } else {
+                    "--  (from the third fix of the descent on)"
+                };
+                vec![value(" LANDING", reason.to_owned(), false)]
+            }
+            Some(landing) => {
+                let when = if landing.landing_ms > now_ms {
+                    format!(
+                        "in {:.0} s",
+                        f64::from(landing.landing_ms - now_ms) / 1000.0
+                    )
+                } else {
+                    "by now".to_owned()
+                };
+                let age = now_ms.saturating_sub(landing.made_ms);
+                let mut second = value("", format!("{when}   AGE {}", seconds(age)), age > OLD_MS);
+                if landing.single_stage {
+                    second.push_span(Span::from("  "));
+                    second.push_span(Span::from(report::SINGLE_STAGE).style(CAUTION));
+                }
+                vec![value(" LANDING", report::landing(landing), false), second]
+            }
+        };
+        frame.render_widget(Paragraph::new(lines), area);
     }
 
     fn draw_radio(&self, frame: &mut Frame, area: Rect) {
@@ -563,6 +598,7 @@ fn draw_history(frame: &mut Frame, area: Rect, name: &str, values: &VecDeque<Opt
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mars_core::estimator::{LandingConfig, LandingPredictor, MainParachute, Method};
     use mars_core::frame::encode;
     use mars_core::packet::{FixType, FlightPacket, Message, Telemetry};
     use mars_core::rawlog::StreamFormat;
@@ -913,5 +949,76 @@ mod tests {
         let text = screen(&app, 60_000);
         let all = "NO PACKETS | FIX LOST | LOW BATTERY | LOG FAILED | NO RECEIVER";
         assert!(text.contains(all), "{text}");
+    }
+
+    fn app_with_landing(main: Option<MainParachute>) -> App {
+        let mut app = app(StreamFormat::Binary);
+        app.session = Session::new(
+            StreamFormat::Binary,
+            StateConfig {
+                site_elevation_m: Some(295.0),
+                ..StateConfig::default()
+            },
+        );
+        app.session.landing = Some(LandingPredictor::new(LandingConfig {
+            method: Method::LineFit,
+            main,
+        }));
+        app
+    }
+
+    fn landing_lines(text: &str) -> String {
+        let mut lines = text.lines().skip_while(|l| !l.contains("LANDING"));
+        format!("{}\n{}", lines.next().unwrap(), lines.next().unwrap())
+    }
+
+    #[test]
+    fn the_landing_area_is_shown_with_its_age() {
+        let main = MainParachute {
+            deploy_agl_m: 300.0,
+            descent_rate_ms: 6.0,
+        };
+        let mut app = app_with_landing(Some(main));
+        assert!(landing_lines(&screen(&app, 0)).contains("--"));
+        for seq in 0..3 {
+            receive(&mut app, u32::from(seq) * 2000, packet(seq));
+        }
+        // 955 m up at 18.3 m/s: 35.8 s to the main parachute, then 50 s.
+        let shown = landing_lines(&screen(&app, 5000));
+        assert!(
+            shown.contains("48.4758000, -81.3305000   95 % radius "),
+            "{shown}"
+        );
+        assert!(shown.contains("in 85 s   AGE 1.0 s "), "{shown}");
+        assert!(
+            !shown.contains("OLD") && !shown.contains("SINGLE"),
+            "{shown}"
+        );
+        // Packets stop: the area stays.
+        let shown = landing_lines(&screen(&app, 600_000));
+        assert!(shown.contains("48.4758000, -81.3305000"), "{shown}");
+        assert!(shown.contains("by now   AGE 596.0 s  OLD "), "{shown}");
+    }
+
+    #[test]
+    fn a_single_stage_estimate_says_so() {
+        let mut app = app_with_landing(None);
+        for seq in 0..3 {
+            receive(&mut app, u32::from(seq) * 2000, packet(seq));
+        }
+        // Even with the longest values nothing may be cut off.
+        for now in [4000, 9_999_999] {
+            let shown = landing_lines(&screen(&app, now));
+            assert!(shown.contains(report::SINGLE_STAGE), "{shown}");
+        }
+    }
+
+    #[test]
+    fn a_disabled_estimator_is_visible() {
+        let shown = screen(&app(StreamFormat::Binary), 0);
+        assert!(
+            landing_lines(&shown).contains("OFF in mars.toml"),
+            "{shown}"
+        );
     }
 }

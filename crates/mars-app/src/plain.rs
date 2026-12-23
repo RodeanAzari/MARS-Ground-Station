@@ -40,7 +40,7 @@ pub fn run(source: Source, mut session: Session, mut map: LiveMap, title: &str) 
 }
 
 fn write_map(map: &mut LiveMap, now_ms: u32, session: &Session) {
-    if let Some(message) = map.update(now_ms, &session.state) {
+    if let Some(message) = map.update(now_ms, &session.state, session.predicted_landing()) {
         println!("{message}");
     }
 }

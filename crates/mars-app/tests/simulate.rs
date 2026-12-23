@@ -64,3 +64,17 @@ fn bad_arguments_fail_with_a_message() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("loss must be between 0 and 1"));
 }
+
+#[test]
+fn the_benchmark_prints_both_methods() {
+    let output = Command::new(env!("CARGO_BIN_EXE_mars"))
+        .args(["bench-estimator", "--runs", "2"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let shown = String::from_utf8(output.stdout).unwrap();
+    assert!(shown.contains("SIMULATION RESULTS, 2 flights"), "{shown}");
+    // Three times before landing, with and without the main parachute.
+    assert_eq!(shown.matches("line fit").count(), 6, "{shown}");
+    assert_eq!(shown.matches("Kalman").count(), 6, "{shown}");
+}

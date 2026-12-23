@@ -42,7 +42,7 @@ pub fn compare(first_seed: u64, runs: u64, know_main: bool) -> Result<Vec<Score>
             let mut predictions: Vec<Landing> = Vec::new();
             for chunk in &flight.chunks {
                 session.receive(chunk.ms_since_start, &chunk.bytes);
-                let latest = session.landing.as_ref().and_then(|l| l.latest());
+                let latest = session.predicted_landing();
                 if let Some(landing) = latest
                     && predictions.last() != Some(landing)
                 {

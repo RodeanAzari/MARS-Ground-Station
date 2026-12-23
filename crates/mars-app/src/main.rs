@@ -1,3 +1,4 @@
+mod bench;
 mod config;
 mod dashboard;
 mod export;
@@ -11,9 +12,12 @@ use clap::{Parser, Subcommand, ValueEnum};
 use config::Config;
 use dashboard::App;
 use map::LiveMap;
+use mars_core::estimator::{LandingConfig, LandingPredictor, MainParachute};
+use mars_core::export::TrueLanding;
+use mars_core::geo::Position;
 use mars_core::rawlog::{Log, LogHeader, StreamFormat};
 use mars_core::session::Session;
-use mars_core::sim::{self, SimConfig, simulate};
+use mars_core::sim::{self, Conditions, SimConfig, simulate};
 use mars_core::state::StateConfig;
 use source::{Clock, Recorder, Source, Speed};
 use std::io::IsTerminal;
@@ -54,6 +58,9 @@ enum Command {
         /// Folder for the results. Files from an earlier export are replaced
         #[arg(long)]
         out: PathBuf,
+        /// Where the rocket was found, to check the landing prediction
+        #[arg(long, value_name = "LAT,LON", value_parser = parse_position, allow_hyphen_values = true)]
+        landing: Option<Position>,
     },
     /// Simulate a flight and record it like a real one
     Simulate {
@@ -72,6 +79,11 @@ enum Command {
         /// 1 is real time, 10 is ten times faster, "max" prints everything at once
         #[arg(long, default_value = "1")]
         speed: Speed,
+    },
+    /// Compare the two landing estimators on simulated flights
+    BenchEstimator {
+        #[arg(long, default_value_t = 200, value_parser = clap::value_parser!(u64).range(1..=100_000))]
+        runs: u64,
     },
 }
 
@@ -92,14 +104,16 @@ fn main() -> Result<()> {
             };
             let clock = Clock::start(Speed::Times(1.0));
             let source = Source::live(port.clone(), Recorder::new("logs", format)?, clock);
-            let session = Session::new(format, config.state()?);
+            let mut session = Session::new(format, config.state()?);
+            session.landing = config.landing()?.map(LandingPredictor::new);
             show(source, session, &config, format!("LIVE {port}"), "map")
         }
         Command::Replay { log: path, speed } => {
             let config = Config::load()?;
             let (log, header) = open_log(&path)?;
             // The log says how to read it, not the user or the config.
-            let session = Session::new(header.format, config.state()?);
+            let mut session = Session::new(header.format, config.state()?);
+            session.landing = config.landing()?.map(LandingPredictor::new);
             let reads = log
                 .records
                 .into_iter()
@@ -109,7 +123,18 @@ fn main() -> Result<()> {
             let title = "REPLAY, NOT LIVE".to_owned();
             show(source, session, &config, title, "map-replay")
         }
-        Command::Export { log, out } => export::run(&log, &out, Config::load()?.state()?),
+        Command::Export { log, out, landing } => {
+            let config = Config::load()?;
+            let landing = match (landing, config.landing()?) {
+                (None, _) => None,
+                (Some(position), Some(config)) => Some(TrueLanding { position, config }),
+                (Some(_), None) => {
+                    bail!("--landing needs the landing estimator, which is off in mars.toml")
+                }
+            };
+            export::run(&log, &out, config.state()?, landing)
+        }
+        Command::BenchEstimator { runs } => bench::run(runs),
         Command::Simulate {
             seed,
             loss,
@@ -135,7 +160,18 @@ fn main() -> Result<()> {
                 unit_id: Some(sim::UNIT_ID),
                 ..StateConfig::default()
             };
-            let session = Session::new(StreamFormat::Binary, state);
+            let mut session = Session::new(StreamFormat::Binary, state);
+            // The same goes for its parachutes.
+            let parachutes = Conditions::default();
+            session.landing = config.landing()?.map(|landing| {
+                LandingPredictor::new(LandingConfig {
+                    main: Some(MainParachute {
+                        deploy_agl_m: parachutes.main_deploy_agl_m,
+                        descent_rate_ms: parachutes.main_rate_ms,
+                    }),
+                    ..landing
+                })
+            });
             // Kept apart, so that a simulation can't end up in a report as a
             // real flight.
             let recorder = Recorder::new("logs-simulation", StreamFormat::Binary)?;
@@ -166,6 +202,16 @@ fn show(
         let app = App::new(session, config.limits(), config.alarm_limits(), title);
         dashboard::run(source, app, map)
     }
+}
+
+fn parse_position(text: &str) -> Result<Position, String> {
+    let parse = || {
+        let (lat, lon) = text.split_once(',')?;
+        let (lat, lon) = (lat.trim().parse().ok()?, lon.trim().parse().ok()?);
+        ((-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon))
+            .then_some(Position { lat, lon })
+    };
+    parse().ok_or_else(|| "expected LAT,LON in degrees, for example 48.4712,-81.3391".to_owned())
 }
 
 fn open_log(path: &Path) -> Result<(Log, LogHeader)> {

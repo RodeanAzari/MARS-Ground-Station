@@ -6,8 +6,8 @@ acceptance checks and wait for the owner.
 
 ## Current position
 
-Milestone 5 (landing estimator, spec section 9) is about half done.
-Milestones 1 to 4 are built and committed.
+Milestones 1 to 5 are built and committed. The owner accepted milestone 5 on
+2026-12-23. Milestone 6 or 7 is next.
 
 | # | Milestone | State |
 | --- | --- | --- |
@@ -15,53 +15,19 @@ Milestones 1 to 4 are built and committed.
 | 2 | Replay, flight state, text format | Done |
 | 3 | Serial, dashboard, go/no-go | Done; not tried on real hardware |
 | 4 | Map, alarms, export | Done, except the check in Google Earth |
-| 5 | Landing estimator | In progress |
+| 5 | Landing estimator | Done; results in `docs/landing-estimator.md` |
 | 6 | Real receiver, frequency control | Not started; needs the tripod receiver |
 | 7 | Release builds, README, handover | Not started |
 
-## Milestone 5: what exists
+## Next steps
 
-Commit 2a79c9a (WIP). Nothing in the app switches the estimator on yet.
-
-- `crates/mars-core/src/estimator/`: `mod.rs` (shared prediction and noise
-  constants), `line_fit.rs`, `kalman.rs`
-- `crates/mars-core/src/bench.rs`: compares both on identical flights
-- `sim.rs`: `simulate_in` with `Conditions` (turning wind, gusts, thin air,
-  parachute rates), and the true landing point in `SimFlight`
-- `Session.landing`: `None` means off
-
-First results, **simulation only, before tuning**, 1000 flights (seeds 10000 to
-10999), main parachute values known. Errors are median / 95th percentile.
-
-| Before landing | Line fit | Kalman | Inside the "95 %" area (line fit / Kalman) |
-| --- | --- | --- | --- |
-| 60 s | 152 / 405 m | 157 / 417 m | 67.7 % / 67.7 % |
-| 30 s | 46 / 123 m | 48 / 127 m | 89.4 % / 89.5 % |
-| 10 s | 16 / 39 m | 16 / 37 m | 92.6 % / 93.9 % |
-
-Without the main parachute values the area holds only about 31 % at 60 s.
-
-## Next steps, in order
-
-1. Tune the constants in `estimator/mod.rs` until the area holds about 95 % at
-   60, 30 and 10 s. Measure with
-   `cargo run --release -p mars-core --example tune` (about 40 s; use fewer
-   seeds per try). Tune on seeds from 10000 up and report on seeds 1 to 200,
-   which have not been used. Single-stage mode needs a larger area or a clear
-   warning.
-2. Unit tests for both estimators, then injected bugs to prove the tests work.
-3. `mars bench-estimator --runs 200`, then delete `examples/tune.rs`.
-4. Connect it: `mars.toml` (`main_deploy_agl_m`, `main_descent_rate_ms`, method
-   or off), LANDING area on the dashboard with its age, KML polygon, and
-   `export --landing LAT,LON` with the prediction error. `simulate` should use
-   the simulator's own parachute values, not `mars.toml`.
-5. Write `docs/landing-estimator.md`, labelled as simulation results. Default to
-   the more accurate method; if the Kalman filter doesn't win, keep the line fit
-   and say so.
+1. Milestone 6 if the tripod receiver is available, otherwise milestone 7.
+2. When there is an OpenRocket or RocketPy trajectory: feed it through the
+   estimator, as section 9 asks. The simulator is the only source so far.
 
 ## Verified state
 
-On 2026-12-23, Windows only: 128 tests pass, and `cargo fmt --check` and
+On 2026-12-23, Windows only: 150 tests pass, and `cargo fmt --check` and
 `cargo clippy --all-targets -- -D warnings` are clean.
 
 Not verified:
@@ -81,6 +47,10 @@ Not verified:
 - If `unit_id` is not set, the app follows the first tracker it hears.
 - The signal check does not count towards GO until `min_rssi_dbm` is set.
 - An export without a tripod position in `mars.toml` uses the pad average.
+- The landing area has a `[landing] method` setting: `line_fit` (default),
+  `kalman` or `off`. `simulate` uses the simulator's own parachute values.
+- Without the main parachute values the landing area is shown with a warning,
+  not enlarged.
 
 ## Waiting on others
 

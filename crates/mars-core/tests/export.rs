@@ -1,8 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use mars_core::export::{Report, analyse};
+use mars_core::estimator::{LandingConfig, MainParachute, Method};
+use mars_core::export::{Report, TrueLanding, analyse};
 use mars_core::frame::encode;
-use mars_core::geo::Position;
+use mars_core::geo::{Position, offset};
 use mars_core::packet::{FixType, FlightPacket, Message, Phase, Telemetry};
 use mars_core::rawlog::{Log, LogHeader, LogRecord, StreamFormat};
 use mars_core::sim::{SimConfig, simulate};
@@ -18,7 +19,7 @@ fn analyse_records(format: StreamFormat, records: Vec<LogRecord>, config: StateC
         records,
         damaged_at: None,
     };
-    analyse(&log, header, config)
+    analyse(&log, header, config, None)
 }
 
 fn packet(seq: u16, phase: Phase) -> FlightPacket {
@@ -276,4 +277,88 @@ fn an_empty_log_gives_an_empty_report() {
     );
     assert!(report.plots().unwrap().iter().all(|(_, svg)| svg.is_none()));
     report.csv().unwrap();
+}
+
+fn check_landing(cut_at_ms: u32, east_m: f64) -> Report {
+    let flight = simulate(&SimConfig {
+        seed: 4,
+        loss: 0.1,
+        noise_m: 3.0,
+        wind_ms: 4.0,
+    })
+    .unwrap();
+    let header = LogHeader {
+        start_unix_ms: 0,
+        format: StreamFormat::Binary,
+    };
+    let log = Log {
+        header: Some(header),
+        records: flight
+            .chunks
+            .into_iter()
+            .filter(|c| c.ms_since_start < cut_at_ms)
+            .map(|c| LogRecord {
+                ms_since_start: c.ms_since_start,
+                bytes: c.bytes,
+            })
+            .collect(),
+        damaged_at: None,
+    };
+    let landing = TrueLanding {
+        position: offset(flight.landing, east_m, 0.0),
+        config: LandingConfig {
+            method: Method::LineFit,
+            main: Some(MainParachute {
+                deploy_agl_m: 300.0,
+                descent_rate_ms: 6.0,
+            }),
+        },
+    };
+    analyse(&log, header, StateConfig::default(), Some(landing))
+}
+
+#[test]
+fn the_landing_prediction_is_compared_with_the_true_point() {
+    let report = check_landing(u32::MAX, 0.0);
+    let landing = report.summary.landing.as_ref().unwrap();
+    let landed_s = landing.landed_s.unwrap();
+    let before: Vec<_> = landing
+        .predictions
+        .iter()
+        .map(|p| p.seconds_before_landing)
+        .collect();
+    assert_eq!(before, [Some(60), Some(30), Some(10), None]);
+    for p in &landing.predictions {
+        // Only what was known at that time, but not much older.
+        let limit = landed_s - f64::from(p.seconds_before_landing.unwrap_or(0));
+        assert!(p.made_s <= limit && p.made_s > limit - 15.0, "{p:?}");
+        assert!(p.inside_area && p.error_m < p.radius_m, "{p:?}");
+    }
+    assert!(landing.predictions[3].error_m < 20.0);
+    assert!(
+        report
+            .json()
+            .unwrap()
+            .contains("\"seconds_before_landing\": 60")
+    );
+
+    // Found 5 km further east than predicted.
+    let wrong = check_landing(u32::MAX, 5000.0);
+    for p in wrong.summary.landing.unwrap().predictions {
+        assert!(
+            !p.inside_area && (p.error_m - 5000.0).abs() < 400.0,
+            "{p:?}"
+        );
+    }
+}
+
+#[test]
+fn without_a_landed_packet_only_the_last_prediction_is_judged() {
+    let landing = check_landing(150_000, 0.0).summary.landing.unwrap();
+    assert_eq!(landing.landed_s, None);
+    assert_eq!(landing.predictions.len(), 1);
+    assert_eq!(landing.predictions[0].seconds_before_landing, None);
+    // The log ends before the descent.
+    let landing = check_landing(60_000, 0.0).summary.landing.unwrap();
+    assert!(landing.predictions.is_empty());
 }

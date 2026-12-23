@@ -1,6 +1,9 @@
 //! The report: every packet as a table, a summary and plots.
 
+use crate::bench::HORIZONS_S;
+use crate::estimator::{Landing, LandingConfig, LandingPredictor, Method};
 use crate::frame::DecodeCounts;
+use crate::geo::{Position, distance_m};
 use crate::packet::{FixType, Phase};
 use crate::plots;
 use crate::rawlog::{Log, LogHeader, StreamFormat, utc_text};
@@ -74,6 +77,37 @@ pub struct Site {
     pub elevation_msl_m: Option<f64>,
 }
 
+/// Where the rocket was really found, and the settings to predict it with.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TrueLanding {
+    pub position: Position,
+    pub config: LandingConfig,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Prediction {
+    /// `None` for the last prediction of the flight.
+    pub seconds_before_landing: Option<u32>,
+    pub made_s: f64,
+    /// From the predicted point to where the rocket was found.
+    pub error_m: f64,
+    pub radius_m: f64,
+    pub inside_area: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LandingAccuracy {
+    pub true_lat: f64,
+    pub true_lon: f64,
+    pub method: &'static str,
+    /// The main parachute was not taken into account.
+    pub single_stage: bool,
+    /// First packet that said "landed". Without one there is only the last
+    /// prediction, because the time before landing is not known.
+    pub landed_s: Option<f64>,
+    pub predictions: Vec<Prediction>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Summary {
     pub log_start_utc: String,
@@ -96,6 +130,8 @@ pub struct Summary {
     pub min_battery_v: Option<f64>,
     pub decode: DecodeCounts,
     pub site: Option<Site>,
+    /// Only if the true landing point was given.
+    pub landing: Option<LandingAccuracy>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -104,7 +140,12 @@ pub struct Report {
     pub summary: Summary,
 }
 
-pub fn analyse(log: &Log, header: LogHeader, mut config: StateConfig) -> Report {
+pub fn analyse(
+    log: &Log,
+    header: LogHeader,
+    mut config: StateConfig,
+    true_landing: Option<TrueLanding>,
+) -> Report {
     // A tripod position set with a key press is not in the log. Without one
     // in the config, find the pad first, then go through the log again.
     let mut site_source = "config";
@@ -129,6 +170,8 @@ pub fn analyse(log: &Log, header: LogHeader, mut config: StateConfig) -> Report 
     }
 
     let mut session = Session::new(header.format, config);
+    session.landing = true_landing.map(|t| LandingPredictor::new(t.config));
+    let mut predictions: Vec<Landing> = Vec::new();
     let mut rows = Vec::new();
     for record in &log.records {
         let now_ms = record.ms_since_start;
@@ -144,6 +187,12 @@ pub fn analyse(log: &Log, header: LogHeader, mut config: StateConfig) -> Report 
                     };
                     let time = header.start_unix_ms.saturating_add(i64::from(now_ms));
                     rows.push(row(now_ms, time, &reading, update, lost, &session.state));
+                    let latest = session.predicted_landing();
+                    if let Some(landing) = latest
+                        && predictions.last() != Some(landing)
+                    {
+                        predictions.push(*landing);
+                    }
                 }
             }
         }
@@ -155,8 +204,54 @@ pub fn analyse(log: &Log, header: LogHeader, mut config: StateConfig) -> Report 
         tripod_lon: tripod.lon,
         elevation_msl_m: config.site_elevation_m,
     });
-    let summary = summarise(&rows, log, header, &session, site);
+    let landing = true_landing.map(|t| landing_accuracy(&rows, &predictions, t));
+    let summary = summarise(&rows, log, header, &session, site, landing);
     Report { rows, summary }
+}
+
+fn landing_accuracy(
+    rows: &[Row],
+    predictions: &[Landing],
+    true_landing: TrueLanding,
+) -> LandingAccuracy {
+    let judge = |seconds: Option<u32>, landing: &Landing| {
+        let error_m = distance_m(landing.center, true_landing.position);
+        Prediction {
+            seconds_before_landing: seconds,
+            made_s: f64::from(landing.made_ms) / 1000.0,
+            error_m,
+            radius_m: landing.radius_m,
+            inside_area: error_m <= landing.radius_m,
+        }
+    };
+    let landed_s = rows
+        .iter()
+        .find(|r| r.counts() && r.phase == Some(phase_name(Phase::Landed)))
+        .map(|r| r.received_s);
+    let mut judged = Vec::new();
+    if let Some(landed_s) = landed_s {
+        for seconds in HORIZONS_S {
+            // What was on the screen at that moment.
+            let time = landed_s - f64::from(seconds);
+            let shown = predictions
+                .iter()
+                .rev()
+                .find(|p| f64::from(p.made_ms) / 1000.0 <= time);
+            judged.extend(shown.map(|landing| judge(Some(seconds), landing)));
+        }
+    }
+    judged.extend(predictions.last().map(|landing| judge(None, landing)));
+    LandingAccuracy {
+        true_lat: true_landing.position.lat,
+        true_lon: true_landing.position.lon,
+        method: match true_landing.config.method {
+            Method::LineFit => "line fit",
+            Method::Kalman => "kalman",
+        },
+        single_stage: true_landing.config.main.is_none(),
+        landed_s,
+        predictions: judged,
+    }
 }
 
 fn row(
@@ -247,6 +342,7 @@ fn summarise(
     header: LogHeader,
     session: &Session,
     site: Option<Site>,
+    landing: Option<LandingAccuracy>,
 ) -> Summary {
     let ours: Vec<&Row> = rows.iter().filter(|r| r.counts()).collect();
     let max =
@@ -299,6 +395,7 @@ fn summarise(
         min_battery_v: ours.iter().filter_map(|r| r.battery_v).reduce(f64::min),
         decode: session.counts(),
         site,
+        landing,
     }
 }
 
