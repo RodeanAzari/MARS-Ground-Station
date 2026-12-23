@@ -1,10 +1,11 @@
 //! Plain lines instead of the dashboard.
 
+use crate::map::LiveMap;
 use crate::report;
-use crate::source::{Input, Source};
+use crate::source::{Input, Source, Speed};
 use mars_core::session::Session;
 
-pub fn run(source: Source, mut session: Session, title: &str) {
+pub fn run(source: Source, mut session: Session, mut map: LiveMap, title: &str) {
     println!("{title}");
     let mut now_ms = 0;
     // Ends when the source's thread does.
@@ -18,6 +19,10 @@ pub fn run(source: Source, mut session: Session, title: &str) {
                         println!("{:>8}  {notice}", report::seconds(ms));
                     }
                 }
+                // At full speed nobody watches the map, so only the end counts.
+                if source.clock.speed != Speed::Max {
+                    write_map(&mut map, ms, &session);
+                }
             }
             Input::Connected => {
                 session.reconnected();
@@ -30,5 +35,12 @@ pub fn run(source: Source, mut session: Session, title: &str) {
         }
     }
     source.stop();
+    write_map(&mut map, now_ms, &session);
     report::summary(&session, now_ms);
+}
+
+fn write_map(map: &mut LiveMap, now_ms: u32, session: &Session) {
+    if let Some(message) = map.update(now_ms, &session.state) {
+        println!("{message}");
+    }
 }

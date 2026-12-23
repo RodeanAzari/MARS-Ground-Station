@@ -1,6 +1,7 @@
 //! `mars.toml` in the folder the app is started from. Every value is optional.
 
 use anyhow::{Context, Result, bail};
+use mars_core::alarms::AlarmLimits;
 use mars_core::geo::Position;
 use mars_core::gonogo::Limits;
 use mars_core::state::StateConfig;
@@ -15,7 +16,6 @@ const FILE: &str = "mars.toml";
 pub struct Config {
     site: Site,
     tracker: Tracker,
-    /// Accepted now, used from milestone 4.
     alarms: Alarms,
     gonogo: GoNoGo,
 }
@@ -68,6 +68,14 @@ impl Config {
     fn parse(text: &str) -> Result<Self> {
         let config: Self = toml::from_str(text)?;
         config.state()?;
+        let limits = config.alarm_limits();
+        // An alarm with a limit of `nan` would never sound.
+        if !(2.0..=3600.0).contains(&limits.packet_age_s) {
+            bail!("packet_age_s must be between 2 and 3600");
+        }
+        if !(0.0..=100.0).contains(&limits.battery_low_v) {
+            bail!("battery_low_v must be between 0 and 100");
+        }
         Ok(config)
     }
 
@@ -93,6 +101,15 @@ impl Config {
         })
     }
 
+    pub fn alarm_limits(&self) -> AlarmLimits {
+        let default = AlarmLimits::default();
+        AlarmLimits {
+            packet_age_s: self.alarms.packet_age_s.unwrap_or(default.packet_age_s),
+            battery_low_v: self.alarms.battery_low_v.unwrap_or(default.battery_low_v),
+            ..default
+        }
+    }
+
     pub fn limits(&self) -> Limits {
         let set = &self.gonogo;
         let default = Limits::default();
@@ -116,6 +133,7 @@ mod tests {
         let config = Config::parse("").unwrap();
         assert_eq!(config.state().unwrap(), StateConfig::default());
         assert_eq!(config.limits(), Limits::default());
+        assert_eq!(config.alarm_limits(), AlarmLimits::default());
     }
 
     #[test]
@@ -123,7 +141,7 @@ mod tests {
         let config = Config::parse(
             "[site]\ntripod_lat = 48.5\ntripod_lon = -81.25\nelevation_m = 295\n\
              [tracker]\nunit_id = 7\nmain_deploy_agl_m = 300\nmain_descent_rate_ms = 6.5\n\
-             [alarms]\npacket_age_s = 10\nbattery_low_v = 3.50\n\
+             [alarms]\npacket_age_s = 20\nbattery_low_v = 3.25\n\
              [gonogo]\nmin_sats = 8\nmax_fix_age_s = 1\nmax_packet_age_s = 2\n\
              max_loss_percent = 3\nbattery_min_v = 4.0\nmin_rssi_dbm = -100\n",
         )
@@ -138,6 +156,8 @@ mod tests {
                 lon: -81.25
             })
         );
+        let alarms = config.alarm_limits();
+        assert_eq!((alarms.packet_age_s, alarms.battery_low_v), (20.0, 3.25));
         assert_eq!(
             config.limits(),
             Limits {
@@ -161,6 +181,9 @@ mod tests {
             "[site]\ntripod_lat = 91\ntripod_lon = 0",
             "[site]\ntripod_lat = nan\ntripod_lon = 0",
             "[site]\nelevation_m = inf",
+            "[alarms]\npacket_age_s = nan",
+            "[alarms]\npacket_age_s = 0",
+            "[alarms]\nbattery_low_v = nan",
             "not toml",
         ] {
             assert!(Config::parse(bad).is_err(), "{bad}");

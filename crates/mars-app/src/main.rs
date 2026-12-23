@@ -1,5 +1,7 @@
 mod config;
 mod dashboard;
+mod export;
+mod map;
 mod plain;
 mod report;
 mod source;
@@ -7,7 +9,9 @@ mod source;
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use config::Config;
-use mars_core::rawlog::{Log, StreamFormat};
+use dashboard::App;
+use map::LiveMap;
+use mars_core::rawlog::{Log, LogHeader, StreamFormat};
 use mars_core::session::Session;
 use mars_core::sim::{self, SimConfig, simulate};
 use mars_core::state::StateConfig;
@@ -42,6 +46,14 @@ enum Command {
         /// 1 is real time, 10 is ten times faster, "max" prints everything at once
         #[arg(long, default_value = "1")]
         speed: Speed,
+    },
+    /// Write a table, a summary and plots of a recorded flight
+    Export {
+        /// The .marslog file
+        log: PathBuf,
+        /// Folder for the results. Files from an earlier export are replaced
+        #[arg(long)]
+        out: PathBuf,
     },
     /// Simulate a flight and record it like a real one
     Simulate {
@@ -81,16 +93,23 @@ fn main() -> Result<()> {
             let clock = Clock::start(Speed::Times(1.0));
             let source = Source::live(port.clone(), Recorder::new(format)?, clock);
             let session = Session::new(format, config.state()?);
-            show(source, session, &config, format!("LIVE {port}"))
+            show(source, session, &config, format!("LIVE {port}"), "map")
         }
         Command::Replay { log: path, speed } => {
             let config = Config::load()?;
-            let log = open_log(&path)?;
+            let (log, header) = open_log(&path)?;
             // The log says how to read it, not the user or the config.
-            let session = Session::new(log.0, config.state()?);
-            let source = Source::play(log.1, None, Clock::start(speed));
-            show(source, session, &config, "REPLAY, NOT LIVE".to_owned())
+            let session = Session::new(header.format, config.state()?);
+            let reads = log
+                .records
+                .into_iter()
+                .map(|r| (r.ms_since_start, r.bytes))
+                .collect();
+            let source = Source::play(reads, None, Clock::start(speed));
+            let title = "REPLAY, NOT LIVE".to_owned();
+            show(source, session, &config, title, "map-replay")
         }
+        Command::Export { log, out } => export::run(&log, &out, Config::load()?.state()?),
         Command::Simulate {
             seed,
             loss,
@@ -119,25 +138,35 @@ fn main() -> Result<()> {
             let session = Session::new(StreamFormat::Binary, state);
             let recorder = Recorder::new(StreamFormat::Binary)?;
             let source = Source::play(reads, Some(recorder), Clock::start(speed));
-            show(source, session, &config, "SIMULATION, NOT LIVE".to_owned())
+            let title = "SIMULATION, NOT LIVE".to_owned();
+            show(source, session, &config, title, "map-simulation")
         }
     }
 }
 
 /// The dashboard, or plain lines if there is no terminal to draw on or
 /// everything comes at once.
-fn show(source: Source, session: Session, config: &Config, title: String) -> Result<()> {
+///
+/// Replays and simulations have their own map folder, so that they can't
+/// overwrite the map of a live flight.
+fn show(
+    source: Source,
+    session: Session,
+    config: &Config,
+    title: String,
+    map_folder: &str,
+) -> Result<()> {
+    let map = LiveMap::new(map_folder.into(), title.clone());
     if source.clock.speed == Speed::Max || !std::io::stdout().is_terminal() {
-        plain::run(source, session, &title);
+        plain::run(source, session, map, &title);
         Ok(())
     } else {
-        dashboard::run(source, session, config.limits(), title)
+        let app = App::new(session, config.limits(), config.alarm_limits(), title);
+        dashboard::run(source, app, map)
     }
 }
 
-type Reads = Vec<(u32, Vec<u8>)>;
-
-fn open_log(path: &Path) -> Result<(StreamFormat, Reads)> {
+fn open_log(path: &Path) -> Result<(Log, LogHeader)> {
     let log = Log::open(path).with_context(|| format!("cannot read {}", path.display()))?;
     let Some(header) = log.header else {
         bail!(
@@ -150,12 +179,7 @@ fn open_log(path: &Path) -> Result<(StreamFormat, Reads)> {
             "WARNING: the log is damaged or cut off at byte {offset}; using what comes before"
         );
     }
-    let reads = log
-        .records
-        .into_iter()
-        .map(|r| (r.ms_since_start, r.bytes))
-        .collect();
-    Ok((header.format, reads))
+    Ok((log, header))
 }
 
 fn list_ports() -> Result<()> {

@@ -1,15 +1,19 @@
 //! The terminal dashboard. Fits 80 x 24. Every state is a word, not only a
 //! colour.
 
+use crate::map::LiveMap;
 use crate::report::{self, or_dashes, percent, seconds};
 use crate::source::{Input, Source};
 use anyhow::Result;
+use mars_core::alarms::{Alarm, AlarmLimits, Alarms, Equipment};
 use mars_core::gonogo::{self, Limits, Verdict};
 use mars_core::packet::Phase;
 use mars_core::session::{Event, Session};
 use mars_core::state::Update;
 use ratatui::Frame;
 use ratatui::crossterm::event::{self, KeyCode, KeyEventKind, KeyModifiers};
+use ratatui::crossterm::execute;
+use ratatui::crossterm::style::Print;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
@@ -34,16 +38,18 @@ const BAD: Style = Style::new()
     .add_modifier(Modifier::BOLD);
 const CAUTION: Style = Style::new().fg(Color::Black).bg(Color::Yellow);
 
-pub fn run(source: Source, session: Session, limits: Limits, title: String) -> Result<()> {
-    let mut app = App::new(session, limits, title);
+pub fn run(source: Source, mut app: App, mut map: LiveMap) -> Result<()> {
     // `init` also makes a panic restore the terminal.
     let mut terminal = ratatui::init();
-    let result = run_loop(&mut terminal, &source, &mut app);
+    let result = run_loop(&mut terminal, &source, &mut app, &mut map);
     ratatui::restore();
 
     let now_ms = app.now_ms(source.clock.now_ms());
     for input in source.stop() {
         app.handle(input);
+    }
+    if let Some(message) = map.update(now_ms, &app.session.state) {
+        println!("{message}");
     }
     println!("{}", app.title);
     match (&app.log, &app.log_path) {
@@ -55,7 +61,12 @@ pub fn run(source: Source, session: Session, limits: Limits, title: String) -> R
     result
 }
 
-fn run_loop(terminal: &mut ratatui::DefaultTerminal, source: &Source, app: &mut App) -> Result<()> {
+fn run_loop(
+    terminal: &mut ratatui::DefaultTerminal,
+    source: &Source,
+    app: &mut App,
+    map: &mut LiveMap,
+) -> Result<()> {
     loop {
         loop {
             match source.inputs.try_recv() {
@@ -68,7 +79,14 @@ fn run_loop(terminal: &mut ratatui::DefaultTerminal, source: &Source, app: &mut 
             }
         }
         let now_ms = app.now_ms(source.clock.now_ms());
+        app.update_alarms(now_ms);
+        if let Some(message) = map.update(now_ms, &app.session.state) {
+            app.message(message);
+        }
         terminal.draw(|frame| app.draw(frame, now_ms))?;
+        if app.take_bell() {
+            execute!(std::io::stdout(), Print('\x07'))?;
+        }
         if event::poll(REDRAW_EVERY)?
             && let Some(key) = event::read()?.as_key_event()
             && key.kind == KeyEventKind::Press
@@ -86,7 +104,7 @@ fn run_loop(terminal: &mut ratatui::DefaultTerminal, source: &Source, app: &mut 
     }
 }
 
-struct App {
+pub struct App {
     session: Session,
     limits: Limits,
     title: String,
@@ -103,10 +121,14 @@ struct App {
     signals: VecDeque<Option<f64>>,
     show_gonogo: bool,
     confirm_quit: bool,
+    alarms: Alarms,
+    muted: bool,
+    /// An alarm started since the bell was last rung.
+    bell_due: bool,
 }
 
 impl App {
-    fn new(session: Session, limits: Limits, title: String) -> Self {
+    pub fn new(session: Session, limits: Limits, alarm_limits: AlarmLimits, title: String) -> Self {
         Self {
             session,
             limits,
@@ -121,6 +143,9 @@ impl App {
             signals: VecDeque::new(),
             show_gonogo: false,
             confirm_quit: false,
+            alarms: Alarms::new(alarm_limits),
+            muted: false,
+            bell_due: false,
         }
     }
 
@@ -145,6 +170,9 @@ impl App {
                         push(&mut self.signals, Some(r.rssi_dbm), HISTORY);
                     }
                 }
+                // Not only when redrawing: a fast replay handles many
+                // packets in between.
+                self.update_alarms(ms);
             }
             Input::Connected => {
                 self.session.reconnected();
@@ -166,6 +194,19 @@ impl App {
                 self.message("end of data; the last values stay on screen".to_owned());
             }
         }
+    }
+
+    fn update_alarms(&mut self, now_ms: u32) {
+        let equipment = Equipment {
+            log_ok: self.log.as_ref().map(Result::is_ok),
+            connected: self.connection.as_ref().map(Result::is_ok),
+        };
+        self.bell_due |= self.alarms.update(now_ms, &self.session.state, equipment);
+    }
+
+    /// Whether to ring now. An alarm that starts while muted never rings.
+    fn take_bell(&mut self) -> bool {
+        std::mem::take(&mut self.bell_due) && !self.muted
     }
 
     fn source_gone(&mut self) {
@@ -190,6 +231,7 @@ impl App {
                 return !receiving;
             }
             KeyCode::Char('g') => self.show_gonogo = !self.show_gonogo,
+            KeyCode::Char('m') => self.muted = !self.muted,
             KeyCode::Char('t') => {
                 let text = if self.session.state.set_tripod_from_pad() {
                     "tripod and ground level set from the pad average"
@@ -205,9 +247,10 @@ impl App {
 
     fn draw(&self, frame: &mut Frame, now_ms: u32) {
         frame.render_widget(Block::new().style(PLAIN), frame.area());
-        let [title, body, banner, footer] = Layout::vertical([
+        let [title, body, alarms, banner, footer] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Fill(1),
+            Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Length(1),
         ])
@@ -218,15 +261,25 @@ impl App {
         } else {
             self.draw_flight(frame, body, now_ms);
         }
+        self.draw_alarms(frame, alarms);
         self.draw_banner(frame, banner);
 
+        let mute = if self.muted {
+            "[m] sound is MUTED"
+        } else {
+            "[m] mute sound"
+        };
         let help = if self.confirm_quit {
             Line::from(" Packets are arriving. Quit anyway?  [y] yes   any other key: stay ")
                 .style(CAUTION)
         } else if self.show_gonogo {
-            Line::from(" [g] dashboard   [t] set tripod   [q] quit")
+            Line::from(format!(
+                " [g] dashboard   [t] set tripod   {mute}   [q] quit"
+            ))
         } else {
-            Line::from(" [g] go/no-go   [t] set tripod   [q] quit")
+            Line::from(format!(
+                " [g] go/no-go   [t] set tripod   {mute}   [q] quit"
+            ))
         };
         frame.render_widget(help, footer);
     }
@@ -255,7 +308,29 @@ impl App {
         frame.render_widget(Line::from(spans), area);
     }
 
-    /// Problems that must not scroll away.
+    /// Muting silences the bell but never hides this.
+    fn draw_alarms(&self, frame: &mut Frame, area: Rect) {
+        let names: Vec<&str> = self
+            .alarms
+            .active()
+            .iter()
+            .map(|alarm| match alarm {
+                Alarm::PacketAge => "NO PACKETS",
+                Alarm::FixLost => "FIX LOST",
+                Alarm::LowBattery => "LOW BATTERY",
+                Alarm::LogFailure => "LOG FAILED",
+                Alarm::Disconnected => "NO RECEIVER",
+            })
+            .collect();
+        let widget = if names.is_empty() {
+            Paragraph::new(" ALARMS: none")
+        } else {
+            Paragraph::new(format!(" ALARM:  {}", names.join(" | "))).style(BAD)
+        };
+        frame.render_widget(widget, area);
+    }
+
+    /// Details of problems that must not scroll away.
     fn draw_banner(&self, frame: &mut Frame, area: Rect) {
         let text = if self.failed {
             " RECEPTION STOPPED by a program error. Quit and start again. ".to_owned()
@@ -271,7 +346,7 @@ impl App {
 
     fn draw_flight(&self, frame: &mut Frame, area: Rect, now_ms: u32) {
         let [values, radio, messages] = Layout::vertical([
-            Constraint::Length(7),
+            Constraint::Length(6),
             Constraint::Length(8),
             Constraint::Fill(1),
         ])
@@ -504,6 +579,7 @@ mod tests {
         App::new(
             Session::new(format, config),
             Limits::default(),
+            AlarmLimits::default(),
             "LIVE COM5".into(),
         )
     }
@@ -737,6 +813,7 @@ mod tests {
             app.key(KeyCode::Char('g'), 0);
         }
         app.handle(Input::LogOk("a".into()));
+        app.update_alarms(0);
         assert!(!screen(&app, 0).contains("FAILED"));
     }
 
@@ -789,5 +866,52 @@ mod tests {
             app.key(KeyCode::Char('g'), 0);
             screen_of(&app, 0, width, height);
         }
+    }
+
+    #[test]
+    fn an_alarm_rings_once_and_stays_visible_when_muted() {
+        let mut app = app(StreamFormat::Binary);
+        receive(&mut app, 0, packet(1));
+        app.update_alarms(10_000);
+        assert!(!app.take_bell());
+        assert!(screen(&app, 10_000).contains("ALARMS: none"));
+
+        app.update_alarms(10_100);
+        assert!(app.take_bell());
+        app.update_alarms(10_200);
+        assert!(!app.take_bell(), "only once");
+        for _ in 0..2 {
+            let text = screen(&app, 10_200);
+            assert!(text.contains("ALARM:  NO PACKETS | FIX LOST"), "{text}");
+            app.key(KeyCode::Char('m'), 10_200);
+            assert!(screen(&app, 10_200).contains("MUTED"));
+            assert!(screen(&app, 10_200).contains("ALARM:  NO PACKETS | FIX LOST"));
+            app.key(KeyCode::Char('m'), 10_200);
+            app.key(KeyCode::Char('g'), 10_200);
+        }
+
+        app.key(KeyCode::Char('m'), 10_200);
+        app.handle(Input::LogFailed("disk full".into()));
+        app.update_alarms(10_300);
+        assert!(!app.take_bell(), "muted");
+        app.key(KeyCode::Char('m'), 10_300);
+        assert!(!app.take_bell(), "unmuting does not ring for old alarms");
+        assert!(screen(&app, 10_300).contains("LOG FAILED"));
+    }
+
+    #[test]
+    fn all_alarms_fit_at_once() {
+        let mut app = app(StreamFormat::Binary);
+        let flat = FlightPacket {
+            battery_mv: 3400,
+            ..packet(1)
+        };
+        receive(&mut app, 0, flat);
+        app.handle(Input::LogFailed("full".into()));
+        app.handle(Input::Disconnected("gone".into()));
+        app.update_alarms(60_000);
+        let text = screen(&app, 60_000);
+        let all = "NO PACKETS | FIX LOST | LOW BATTERY | LOG FAILED | NO RECEIVER";
+        assert!(text.contains(all), "{text}");
     }
 }
