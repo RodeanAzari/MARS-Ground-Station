@@ -1,6 +1,7 @@
 //! Bytes in, events and flight state out. Live reception, replay and the
 //! simulator all go through here, so they cannot behave differently.
 
+use crate::estimator::LandingPredictor;
 use crate::frame::{DecodeCounts, FrameDecoder};
 use crate::packet::{DecodeError, Message, StatusResult};
 use crate::rawlog::StreamFormat;
@@ -32,6 +33,8 @@ enum Decoder {
 pub struct Session {
     decoder: Decoder,
     pub state: FlightState,
+    /// Nothing else depends on this. `None` switches it off.
+    pub landing: Option<LandingPredictor>,
 }
 
 impl Session {
@@ -42,13 +45,18 @@ impl Session {
                 StreamFormat::Text => Decoder::Text(TextDecoder::new()),
             },
             state: FlightState::new(config),
+            landing: None,
         }
     }
 
     pub fn receive(&mut self, now_ms: u32, bytes: &[u8]) -> Vec<Event> {
         let state = &mut self.state;
+        let landing = &mut self.landing;
         let mut telemetry = |reading: Reading| {
             let update = state.update(now_ms, &reading);
+            if let Some(landing) = landing {
+                landing.update(state);
+            }
             Event::Telemetry(reading, update)
         };
         match &mut self.decoder {

@@ -27,6 +27,26 @@ pub fn bearing_deg(from: Position, to: Position) -> f64 {
     east.atan2(north).to_degrees().rem_euclid(360.0)
 }
 
+/// The point this many metres east and north of `origin`. For distances of a
+/// few kilometres, where the Earth is flat enough.
+pub fn offset(origin: Position, east_m: f64, north_m: f64) -> Position {
+    let lat = origin.lat + (north_m / EARTH_RADIUS_M).to_degrees();
+    let radius = EARTH_RADIUS_M * origin.lat.to_radians().cos();
+    Position {
+        lat,
+        lon: origin.lon + (east_m / radius).to_degrees(),
+    }
+}
+
+/// Metres east and north of `origin`: the reverse of [`offset`].
+pub fn local(origin: Position, position: Position) -> (f64, f64) {
+    let radius = EARTH_RADIUS_M * origin.lat.to_radians().cos();
+    (
+        (position.lon - origin.lon).to_radians() * radius,
+        (position.lat - origin.lat).to_radians() * EARTH_RADIUS_M,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -72,6 +92,20 @@ mod tests {
         ] {
             let error = (bearing_deg(site, to) - expected + 180.0).rem_euclid(360.0) - 180.0;
             assert!(error.abs() < 0.01, "expected {expected}, off by {error}");
+        }
+    }
+
+    #[test]
+    fn local_metres_agree_with_the_great_circle() {
+        let site = at(48.4758, -81.3305);
+        for (east, north) in [(3000.0, 0.0), (0.0, -3000.0), (-1500.0, 2500.0)] {
+            let point = offset(site, east, north);
+            let error = distance_m(site, point) - f64::hypot(east, north);
+            assert!(error.abs() < 1.0, "{error}");
+            let bearing = f64::atan2(east, north).to_degrees().rem_euclid(360.0);
+            assert!((bearing_deg(site, point) - bearing).abs() < 0.05);
+            let (e, n) = local(site, point);
+            assert!((e - east).abs() < 1e-6 && (n - north).abs() < 1e-6);
         }
     }
 }

@@ -2,6 +2,8 @@
 //! Time is always passed in, so replay and tests are deterministic.
 
 pub mod alarms;
+pub mod bench;
+pub mod estimator;
 pub mod export;
 pub mod frame;
 pub mod geo;

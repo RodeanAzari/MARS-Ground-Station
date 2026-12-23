@@ -5,7 +5,7 @@
 //! does not predict how our rocket will fly.
 
 use crate::frame;
-use crate::geo::EARTH_RADIUS_M;
+use crate::geo::{EARTH_RADIUS_M, Position};
 use crate::packet::{FixType, FlightPacket, Message, Phase, Telemetry};
 use std::f64::consts::{PI, TAU};
 use thiserror::Error;
@@ -32,9 +32,10 @@ const GRAVITY: f64 = 9.81;
 const BOOST_ACCELERATION: f64 = 85.0;
 const LAUNCH_TILT_RAD: f64 = 0.07;
 const DRAG_PER_M: f64 = 0.0002;
-const DROGUE_RATE: f64 = 25.0;
-const MAIN_RATE: f64 = 6.0;
-const MAIN_DEPLOY_AGL_M: f64 = 300.0;
+/// Gusts last about this long.
+const GUST_S: f64 = 20.0;
+/// Air gets thinner with height, and parachutes fall faster in it.
+const AIR_SCALE_HEIGHT_M: f64 = 8500.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SimConfig {
@@ -45,6 +46,33 @@ pub struct SimConfig {
     pub noise_m: f64,
     /// Wind speed 10 m above ground in m/s. It is stronger higher up.
     pub wind_ms: f64,
+}
+
+/// What the rocket and the air do. The default is a calm, ideal flight.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Conditions {
+    /// Descent rates at ground level in m/s.
+    pub drogue_rate_ms: f64,
+    pub main_rate_ms: f64,
+    pub main_deploy_agl_m: f64,
+    /// How far the wind turns for each kilometre of height.
+    pub wind_turn_deg_per_km: f64,
+    /// Standard deviation of gusts on each axis.
+    pub gust_ms: f64,
+    pub thin_air: bool,
+}
+
+impl Default for Conditions {
+    fn default() -> Self {
+        Self {
+            drogue_rate_ms: 25.0,
+            main_rate_ms: 6.0,
+            main_deploy_agl_m: 300.0,
+            wind_turn_deg_per_km: 0.0,
+            gust_ms: 0.0,
+            thin_air: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -58,17 +86,27 @@ pub struct Chunk {
     pub bytes: Vec<u8>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SimFlight {
     pub chunks: Vec<Chunk>,
     /// The packets that reached the receiver, for checking the decoder.
     pub received: Vec<Telemetry>,
     /// How many packets the flight unit transmitted, including lost ones.
     pub sent: usize,
+    /// Where and when the rocket really landed.
+    pub landing: Position,
+    pub landed_ms: u32,
 }
 
 /// The same configuration always gives the same flight.
 pub fn simulate(config: &SimConfig) -> Result<SimFlight, SimConfigError> {
+    simulate_in(config, &Conditions::default())
+}
+
+pub fn simulate_in(
+    config: &SimConfig,
+    conditions: &Conditions,
+) -> Result<SimFlight, SimConfigError> {
     if !(0.0..=1.0).contains(&config.loss) {
         return Err(SimConfigError("loss must be between 0 and 1"));
     }
@@ -85,12 +123,16 @@ pub fn simulate(config: &SimConfig) -> Result<SimFlight, SimConfigError> {
     let mut gps_rng = Rng::new(config.seed, 2);
     let mut radio_rng = Rng::new(config.seed, 3);
 
-    let mut rocket = Rocket::new(config.wind_ms, &mut path_rng);
+    let mut gust_rng = Rng::new(config.seed, 4);
+
+    let mut rocket = Rocket::new(config.wind_ms, *conditions, &mut path_rng);
     let mut tracker = Tracker::new(config.noise_m);
     let mut flight = SimFlight {
         chunks: Vec::new(),
         received: Vec::new(),
         sent: 0,
+        landing: rocket.true_position(),
+        landed_ms: 0,
     };
 
     let mut now_ms = 0;
@@ -114,8 +156,10 @@ pub fn simulate(config: &SimConfig) -> Result<SimFlight, SimConfigError> {
             }
         }
         now_ms += STEP_MS;
-        rocket.step(now_ms);
+        rocket.step(now_ms, &mut gust_rng);
         if rocket.phase == Phase::Landed && stop_ms.is_none() {
+            flight.landing = rocket.true_position();
+            flight.landed_ms = now_ms;
             stop_ms = Some(now_ms + AFTER_LANDING_MS);
         }
     }
@@ -143,10 +187,12 @@ struct Rocket {
     phase: Phase,
     launch_direction: [f64; 3],
     wind_10m: [f64; 2],
+    gust: [f64; 2],
+    conditions: Conditions,
 }
 
 impl Rocket {
-    fn new(wind_ms: f64, rng: &mut Rng) -> Self {
+    fn new(wind_ms: f64, conditions: Conditions, rng: &mut Rng) -> Self {
         let wind_to = rng.uniform() * TAU;
         let lean = rng.uniform() * TAU;
         let tilt = LAUNCH_TILT_RAD;
@@ -156,11 +202,35 @@ impl Rocket {
             phase: Phase::Pad,
             launch_direction: [tilt.sin() * lean.sin(), tilt.sin() * lean.cos(), tilt.cos()],
             wind_10m: [wind_ms * wind_to.sin(), wind_ms * wind_to.cos()],
+            gust: [0.0; 2],
+            conditions,
         }
     }
 
-    fn step(&mut self, now_ms: u32) {
+    fn true_position(&self) -> Position {
+        to_position(self.position[0], self.position[1])
+    }
+
+    /// Stronger and turned higher up, plus gusts.
+    fn wind(&self) -> [f64; 2] {
+        let height = self.position[2];
+        let gain = (height.max(10.0) / 10.0).powf(1.0 / 7.0);
+        let turn = (self.conditions.wind_turn_deg_per_km * height / 1000.0).to_radians();
+        let [east, north] = self.wind_10m;
+        [
+            gain * (east * turn.cos() + north * turn.sin()) + self.gust[0],
+            gain * (north * turn.cos() - east * turn.sin()) + self.gust[1],
+        ]
+    }
+
+    fn step(&mut self, now_ms: u32, rng: &mut Rng) {
         let dt = f64::from(STEP_MS) / 1000.0;
+        if self.conditions.gust_ms > 0.0 {
+            let kick = self.conditions.gust_ms * (2.0 * dt / GUST_S).sqrt();
+            for gust in &mut self.gust {
+                *gust += kick * rng.normal() - *gust * dt / GUST_S;
+            }
+        }
         self.phase = match self.phase {
             Phase::Pad if now_ms > LAUNCH_MS => Phase::Boost,
             Phase::Boost if now_ms > LAUNCH_MS + BOOST_MS => Phase::Coast,
@@ -185,15 +255,18 @@ impl Rocket {
             // horizontally to the wind, vertically to the parachute's rate.
             Phase::Descent => {
                 let height = self.position[2];
-                let gain = (height.max(10.0) / 10.0).powf(1.0 / 7.0);
-                let rate = if height > MAIN_DEPLOY_AGL_M {
-                    DROGUE_RATE
+                let mut rate = if height > self.conditions.main_deploy_agl_m {
+                    self.conditions.drogue_rate_ms
                 } else {
-                    MAIN_RATE
+                    self.conditions.main_rate_ms
                 };
+                if self.conditions.thin_air {
+                    rate *= (height / (2.0 * AIR_SCALE_HEIGHT_M)).exp();
+                }
+                let wind = self.wind();
                 [
-                    (self.wind_10m[0] * gain - self.velocity[0]) / 2.0,
-                    (self.wind_10m[1] * gain - self.velocity[1]) / 2.0,
+                    (wind[0] - self.velocity[0]) / 2.0,
+                    (wind[1] - self.velocity[1]) / 2.0,
                     -rate - self.velocity[2],
                 ]
             }
@@ -207,6 +280,14 @@ impl Rocket {
             *velocity += a * dt;
             *position += *velocity * dt;
         }
+    }
+}
+
+fn to_position(east: f64, north: f64) -> Position {
+    let metres_per_degree = EARTH_RADIUS_M * PI / 180.0;
+    Position {
+        lat: SITE_LAT + north / metres_per_degree,
+        lon: SITE_LON + east / (metres_per_degree * SITE_LAT.to_radians().cos()),
     }
 }
 
@@ -252,10 +333,7 @@ impl Tracker {
             let up = rocket.position[2] + errors[2] * self.noise_m * 1.5;
             let descent = -rocket.velocity[2] + errors[3] * 0.1;
 
-            let metres_per_degree = EARTH_RADIUS_M * PI / 180.0;
-            let lat = SITE_LAT + north / metres_per_degree;
-            let lon = SITE_LON + east / (metres_per_degree * SITE_LAT.to_radians().cos());
-
+            let Position { lat, lon } = to_position(east, north);
             self.last.tow_ms = Some(318_000_000 + now_ms);
             self.last.lat_e7 = (lat * 1e7).round() as i32;
             self.last.lon_e7 = (lon * 1e7).round() as i32;
@@ -285,10 +363,10 @@ fn signal(rocket: &Rocket, rng: &mut Rng) -> (i16, i8) {
 }
 
 /// SplitMix64. Good enough for a simulator and saves a dependency.
-struct Rng(u64);
+pub(crate) struct Rng(u64);
 
 impl Rng {
-    fn new(seed: u64, stream: u64) -> Self {
+    pub(crate) fn new(seed: u64, stream: u64) -> Self {
         // Hash the seed first, so nearby seeds and streams are unrelated.
         let mut rng = Self(seed);
         let hashed = rng.next();
@@ -304,7 +382,7 @@ impl Rng {
     }
 
     /// 0 inclusive to 1 exclusive.
-    fn uniform(&mut self) -> f64 {
+    pub(crate) fn uniform(&mut self) -> f64 {
         (self.next() >> 11) as f64 / (1u64 << 53) as f64
     }
 
