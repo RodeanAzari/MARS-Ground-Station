@@ -22,6 +22,15 @@ pub struct StateConfig {
     pub site_elevation_m: Option<f64>,
 }
 
+/// One new fix.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TrackPoint {
+    pub ms: u32,
+    pub position: Position,
+    /// `None` for a 2D fix.
+    pub alt_msl_m: Option<f64>,
+}
+
 /// What a packet meant for the state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Update {
@@ -95,6 +104,7 @@ pub struct FlightState {
     followed_unit: Option<u8>,
     latest: Option<Reading>,
     loss: Loss,
+    packets: u64,
     duplicates: u64,
     restarts: u64,
     other_unit: u64,
@@ -104,6 +114,7 @@ pub struct FlightState {
     alt_msl_m: Option<f64>,
     /// Most recent position and altitude fixes on the pad.
     pad_fixes: VecDeque<(Position, f64)>,
+    track: Vec<TrackPoint>,
 }
 
 impl FlightState {
@@ -133,6 +144,7 @@ impl FlightState {
             Update::Accepted | Update::OtherUnit => {}
         }
 
+        self.packets += 1;
         let new_fix = self.is_new_fix(reading);
         if new_fix {
             self.last_fix_ms = Some(now_ms);
@@ -147,6 +159,13 @@ impl FlightState {
         }
         if new_fix {
             self.remember_pad_fix(reading);
+            if let Some(position) = self.position {
+                self.track.push(TrackPoint {
+                    ms: now_ms,
+                    position,
+                    alt_msl_m: self.alt_msl_m,
+                });
+            }
         }
         self.latest = Some(*reading);
         update
@@ -175,25 +194,35 @@ impl FlightState {
         }
     }
 
-    /// Uses the rocket's average position on the pad as the tripod's
-    /// position and the ground level. Returns false if there is no fix yet.
-    pub fn set_tripod_from_pad(&mut self) -> bool {
-        let Some(&(first, _)) = self.pad_fixes.front() else {
-            return false;
-        };
+    /// The rocket's average position and altitude on the pad.
+    pub fn pad_average(&self) -> Option<(Position, f64)> {
+        let &(first, _) = self.pad_fixes.front()?;
         let count = self.pad_fixes.len() as f64;
         let mean = |value: &dyn Fn(&(Position, f64)) -> f64| {
             self.pad_fixes.iter().map(value).sum::<f64>() / count
         };
         // Average the offsets from the first fix, which keeps full precision.
-        let tripod = Position {
+        let position = Position {
             lat: first.lat + mean(&|(p, _)| p.lat - first.lat),
             lon: first.lon + mean(&|(p, _)| p.lon - first.lon),
         };
-        let elevation = mean(&|(_, altitude)| *altitude);
-        self.config.tripod = Some(tripod);
-        self.config.site_elevation_m = Some(elevation);
+        Some((position, mean(&|(_, altitude)| *altitude)))
+    }
+
+    /// Uses the pad average as the tripod's position and the ground level.
+    /// Returns false if there is no fix yet.
+    pub fn set_tripod_from_pad(&mut self) -> bool {
+        let Some((position, altitude)) = self.pad_average() else {
+            return false;
+        };
+        self.config.tripod = Some(position);
+        self.config.site_elevation_m = Some(altitude);
         true
+    }
+
+    /// Every new fix so far, oldest first.
+    pub fn track(&self) -> &[TrackPoint] {
+        &self.track
     }
 
     pub fn config(&self) -> &StateConfig {
@@ -207,6 +236,11 @@ impl FlightState {
 
     pub fn loss(&self) -> &Loss {
         &self.loss
+    }
+
+    /// Packets from our tracker over the whole session, without duplicates.
+    pub fn packets(&self) -> u64 {
+        self.packets
     }
 
     pub fn duplicates(&self) -> u64 {

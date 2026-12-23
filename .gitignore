@@ -1,3 +1,7 @@
 /target
 /logs
 *.marslog
+/map
+/map-replay
+/map-simulation
+/report

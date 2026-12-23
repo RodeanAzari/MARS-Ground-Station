@@ -3,6 +3,7 @@
 
 use crate::packet::{DecodeError, Message};
 use crc::{CRC_16_IBM_3740, Crc};
+use serde::Serialize;
 
 /// A run this long without an end marker cannot be a frame.
 pub const MAX_FRAME: usize = 256;
@@ -32,7 +33,7 @@ fn decode(frame: &[u8]) -> Result<Message, DecodeError> {
 }
 
 /// How many messages decoded, and how many failed for each reason.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct DecodeCounts {
     pub ok: u64,
     pub overflow: u64,

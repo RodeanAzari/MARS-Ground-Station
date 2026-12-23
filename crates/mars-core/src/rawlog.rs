@@ -233,6 +233,19 @@ fn split_record(data: &[u8]) -> Option<(LogRecord, &[u8])> {
 
 /// `YYYY-MM-DD_HHMMSS` in UTC.
 fn file_stem(unix_ms: i64) -> String {
+    let ([year, month, day], [hour, minute, second]) = utc(unix_ms);
+    format!("{year:04}-{month:02}-{day:02}_{hour:02}{minute:02}{second:02}")
+}
+
+/// `YYYY-MM-DDTHH:MM:SS.mmmZ`
+pub(crate) fn utc_text(unix_ms: i64) -> String {
+    let ([year, month, day], [hour, minute, second]) = utc(unix_ms);
+    let ms = unix_ms.rem_euclid(1000);
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{ms:03}Z")
+}
+
+/// Calendar date and time of day.
+fn utc(unix_ms: i64) -> ([i64; 3], [i64; 3]) {
     let secs = unix_ms.div_euclid(1000);
     let (days, time) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
 
@@ -248,12 +261,7 @@ fn file_stem(unix_ms: i64) -> String {
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = yoe + era * 400 + i64::from(month <= 2);
 
-    format!(
-        "{year:04}-{month:02}-{day:02}_{:02}{:02}{:02}",
-        time / 3600,
-        time / 60 % 60,
-        time % 60
-    )
+    ([year, month, day], [time / 3600, time / 60 % 60, time % 60])
 }
 
 #[cfg(test)]
@@ -274,5 +282,6 @@ mod tests {
         ] {
             assert_eq!(file_stem(ms), expected);
         }
+        assert_eq!(utc_text(951_782_399_007), "2000-02-28T23:59:59.007Z");
     }
 }
