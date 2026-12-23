@@ -15,7 +15,8 @@ const SITE_LAT: f64 = 48.4758;
 const SITE_LON: f64 = -81.3305;
 const SITE_ELEVATION_M: f64 = 295.0;
 
-const UNIT_ID: u8 = 7;
+/// The simulated tracker's unit ID.
+pub const UNIT_ID: u8 = 7;
 const PACKET_INTERVAL_MS: u32 = 2000;
 const STEP_MS: u32 = 10;
 

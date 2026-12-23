@@ -3,6 +3,7 @@
 
 pub mod frame;
 pub mod geo;
+pub mod gonogo;
 pub mod packet;
 pub mod rawlog;
 pub mod reading;

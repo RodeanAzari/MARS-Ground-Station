@@ -127,3 +127,27 @@ fn a_status_reply_is_reported() {
     );
     assert_eq!(session.state.packet_age_ms(0), None);
 }
+
+/// Without this, the end of one line and the start of another could form a
+/// line that looks valid but was never sent.
+#[test]
+fn a_reconnect_does_not_join_two_halves() {
+    let line = "42,3,14,48.4758000,-81.3305000,1250.0,RSSI=-57.00,SNR=9.50\r\n";
+    let mut session = Session::new(StreamFormat::Text, StateConfig::default());
+    session.receive(0, b"Radio OK\r\n");
+    assert_eq!(session.receive(0, line.as_bytes()).len(), 1);
+    assert!(session.receive(0, &line.as_bytes()[..12]).is_empty());
+    session.reconnected();
+    assert!(session.receive(0, &line.as_bytes()[12..]).is_empty());
+    assert_eq!(session.receive(0, line.as_bytes()).len(), 1);
+    assert_eq!((session.counts().ok, session.counts().errors()), (2, 0));
+
+    let frame = mars_core::frame::encode(&mars_core::packet::Message::GetStatus);
+    let mut session = Session::new(StreamFormat::Binary, StateConfig::default());
+    session.receive(0, &[0]);
+    session.receive(0, &frame[..2]);
+    session.reconnected();
+    session.receive(0, &frame[2..]);
+    assert_eq!(session.counts().errors(), 0);
+    assert_eq!(session.receive(0, &frame).len(), 1);
+}

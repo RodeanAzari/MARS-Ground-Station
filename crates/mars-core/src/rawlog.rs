@@ -89,7 +89,17 @@ impl LogWriter<File> {
             };
             let path = folder.join(name);
             match OpenOptions::new().write(true).create_new(true).open(&path) {
-                Ok(file) => return Ok((Self::new(file, start_unix_ms, format)?, path)),
+                Ok(file) => {
+                    return match Self::new(file, start_unix_ms, format) {
+                        Ok(writer) => Ok((writer, path)),
+                        Err(error) => {
+                            // Callers retry, and each try would leave an
+                            // empty file behind. This one is ours.
+                            let _ = std::fs::remove_file(&path);
+                            Err(error)
+                        }
+                    };
+                }
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => attempt += 1,
                 Err(e) => return Err(e.into()),
             }

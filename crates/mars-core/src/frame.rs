@@ -73,7 +73,7 @@ impl DecodeCounts {
 }
 
 /// Turns a byte stream, cut up in any way, into messages.
-/// Use a new decoder for each connection.
+/// Call `reconnected` when the connection was interrupted.
 #[derive(Debug, Default)]
 pub struct FrameDecoder {
     buffer: Vec<u8>,
@@ -91,6 +91,15 @@ impl FrameDecoder {
 
     pub fn counts(&self) -> DecodeCounts {
         self.counts
+    }
+
+    /// Forgets the unfinished data, so that it is not joined to what the
+    /// new connection sends. The counts continue.
+    pub fn reconnected(&mut self) {
+        *self = Self {
+            counts: self.counts,
+            ..Self::default()
+        };
     }
 
     pub fn push(&mut self, bytes: &[u8]) -> Vec<Result<Message, DecodeError>> {

@@ -84,6 +84,14 @@ impl Session {
         }
     }
 
+    /// Call this when the connection was lost and is back.
+    pub fn reconnected(&mut self) {
+        match &mut self.decoder {
+            Decoder::Binary(decoder) => decoder.reconnected(),
+            Decoder::Text(decoder) => decoder.reconnected(),
+        }
+    }
+
     pub fn counts(&self) -> DecodeCounts {
         match &self.decoder {
             Decoder::Binary(decoder) => decoder.counts(),
