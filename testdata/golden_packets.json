@@ -1,0 +1,19 @@
+{
+  "telemetry": [
+    {"name": "descent_nominal", "packet_hex": "01072a008808f812f0d1e41c58f385cfe2042607ce480f03", "usb_frame_hex": "050101072a1a8808f812f0d1e41c58f385cfe2042607ce480f039fff1ddcd400", "expect": {"version": 1, "unit_id": 7, "seq": 42, "tow_ms": 318245000, "lat_e7": 484758000, "lon_e7": -813305000, "alt_m": 1250, "descent_cms": 1830, "fix_type": 3, "sats": 14, "battery_mv": 3912, "phase": 3, "rssi_dbm": -97, "snr_qdb": 29}},
+    {"name": "seq_max", "packet_hex": "0107ffff5810f81254d2e41c78f685cfbd042107ce470f03", "usb_frame_hex": "1f010107ffff5810f81254d2e41c78f685cfbd042107ce470f039eff1aaf6a00", "expect": {"version": 1, "unit_id": 7, "seq": 65535, "tow_ms": 318247000, "lat_e7": 484758100, "lon_e7": -813304200, "alt_m": 1213, "descent_cms": 1825, "fix_type": 3, "sats": 14, "battery_mv": 3911, "phase": 3, "rssi_dbm": -98, "snr_qdb": 26}},
+    {"name": "seq_wrapped", "packet_hex": "010700002818f812b8d2e41c98f985cf99041e07cd470f03", "usb_frame_hex": "04010107011a2818f812b8d2e41c98f985cf99041e07cd470f039efff680c300", "expect": {"version": 1, "unit_id": 7, "seq": 0, "tow_ms": 318249000, "lat_e7": 484758200, "lon_e7": -813303400, "alt_m": 1177, "descent_cms": 1822, "fix_type": 3, "sats": 13, "battery_mv": 3911, "phase": 3, "rssi_dbm": -98, "snr_qdb": -10}},
+    {"name": "never_had_fix", "packet_hex": "01070300ffffffff00000000000000000000000002361000", "usb_frame_hex": "050101070305ffffffff01010101010101010101010402361006d7ff26f1b600", "expect": {"version": 1, "unit_id": 7, "seq": 3, "tow_ms": 4294967295, "lat_e7": 0, "lon_e7": 0, "alt_m": 0, "descent_cms": 0, "fix_type": 0, "sats": 2, "battery_mv": 4150, "phase": 0, "rssi_dbm": -41, "snr_qdb": 38}},
+    {"name": "fix_lost_holds_last", "packet_hex": "01070002684ff41282b7e41ca7d685cf4a0b008000b40f01", "usb_frame_hex": "040101071002684ff41282b7e41ca7d685cf4a0b028009b40f01a8ff0c3aee00", "expect": {"version": 1, "unit_id": 7, "seq": 512, "tow_ms": 318001000, "lat_e7": 484751234, "lon_e7": -813312345, "alt_m": 2890, "descent_cms": -32768, "fix_type": 0, "sats": 0, "battery_mv": 4020, "phase": 1, "rssi_dbm": -88, "snr_qdb": 12}},
+    {"name": "altitude_max", "packet_hex": "0107840320d2f512c4b7e41c00d885cfff7f0000c9a10f02", "usb_frame_hex": "0e010107840320d2f512c4b7e41c06d885cfff7f010ac9a10f0287ffc3ff8700", "expect": {"version": 1, "unit_id": 7, "seq": 900, "tow_ms": 318100000, "lat_e7": 484751300, "lon_e7": -813312000, "alt_m": 32767, "descent_cms": 0, "fix_type": 3, "sats": 9, "battery_mv": 4001, "phase": 2, "rssi_dbm": -121, "snr_qdb": -61}},
+    {"name": "south_east_hemisphere", "packet_hex": "01ff0100010000000008d0eb48b5205afbffff7f84480d04", "usb_frame_hex": "050101ff0102010101011508d0eb48b5205afbffff7f84480d047effb04c3500", "expect": {"version": 1, "unit_id": 255, "seq": 1, "tow_ms": 1, "lat_e7": -338688000, "lon_e7": 1512093000, "alt_m": -5, "descent_cms": 32767, "fix_type": 2, "sats": 4, "battery_mv": 3400, "phase": 4, "rssi_dbm": -130, "snr_qdb": -80}},
+    {"name": "corrupt_one_bit", "usb_frame_hex": "050101072a1a8808f812f0d1e41c58f385cfe2042207ce480f039fff1ddcd400", "expect_error": "crc"},
+    {"name": "truncated", "usb_frame_hex": "050101072a1a8808f812f0d1e41c58f385cf00", "expect_error": "any"},
+    {"name": "unknown_version", "usb_frame_hex": "050102072a1a8808f812f0d1e41c58f385cfe2042607ce480f039fff1d76eb00", "expect_error": "unsupported_version"}
+  ],
+  "control": [
+    {"name": "cmd_set_freq_915MHz", "usb_frame_hex": "0810c0ca893651b000"},
+    {"name": "cmd_get_status", "usb_frame_hex": "0411e0e300"},
+    {"name": "status_ok_after_set", "usb_frame_hex": "03021007c0ca8936ae2e00"}
+  ]
+}
