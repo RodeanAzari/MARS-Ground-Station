@@ -40,9 +40,9 @@ impl Default for AlarmLimits {
     }
 }
 
-// An alarm ends only when the value is this far on the good side again, so
-// that a value wavering around its limit gives one alarm and not many.
-const AGE_MARGIN_S: f64 = 1.0;
+// The battery alarm ends only when the voltage is this far above the limit, so
+// that a voltage wavering around it gives one alarm and not many. Ages need no
+// margin: they only rise, or drop to zero.
 const BATTERY_MARGIN_V: f64 = 0.05;
 
 /// Whether the parts around the tracker work. `None`: not in use, or unknown.
@@ -96,11 +96,6 @@ impl Alarms {
         equipment: Equipment,
     ) -> bool {
         let too_old = |age_ms: Option<u32>, limit_s: f64| {
-            let limit_s = if already {
-                limit_s - AGE_MARGIN_S
-            } else {
-                limit_s
-            };
             age_ms.is_some_and(|ms| f64::from(ms) / 1000.0 > limit_s)
         };
         match alarm {
