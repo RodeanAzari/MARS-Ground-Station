@@ -72,8 +72,8 @@ know yet.
    `powershell -ExecutionPolicy Bypass -File scripts\package.ps1`.
    The zip is in `dist`.
 3. All systems, with GitHub: push a tag such as `v0.1.0`.
-   `.github/workflows/release.yml` builds and publishes everything. It has never
-   run so far, so check its first result by hand.
+   `.github/workflows/release.yml` builds and publishes everything. If a macOS
+   job is cancelled because GitHub has no free machine, rerun the failed jobs.
 4. Try the zip on a laptop without Rust, following the README.
 
 `.cargo/config.toml` builds the C runtime into `mars.exe`. Without it the program

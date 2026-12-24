@@ -18,11 +18,11 @@ milestone 6 waits for the tripod receiver.
 | 4 | Map, alarms, export | Done, except the check in Google Earth |
 | 5 | Landing estimator | Done; results in `docs/landing-estimator.md` |
 | 6 | Real receiver, frequency control | Not started; needs the tripod receiver |
-| 7 | Release builds, README, handover | Built for Windows; not tried on a clean laptop |
+| 7 | Release builds, README, handover | v0.1.0 released; not tried on a clean laptop |
 
 ## Next steps
 
-1. A teammate installs `dist\mars-0.1.0-windows-x64.zip` on a laptop without Rust,
+1. A teammate installs the Windows zip of release v0.1.0 on a laptop without Rust,
    following only the README. Fix whatever they stumble over.
 2. Milestone 6 when the tripod receiver is available.
 3. When there is an OpenRocket or RocketPy trajectory: feed it through the
@@ -37,7 +37,8 @@ Not verified:
 
 - Real serial hardware, including the Feather prototype
 - macOS and Linux beyond the automatic tests: nobody has used the app there
-- `.github/workflows/release.yml` has never run. It starts with a version tag
+- The macOS files of release v0.1.0: built, but never run. The Windows and Linux
+  files were run with a simulated flight
 - Google Earth following a flight: run `cargo run -- simulate --speed 5` and
   open `map-simulation\open_me.kml`
 - OpenRocket or RocketPy trajectories: none in the project yet

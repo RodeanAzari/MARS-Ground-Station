@@ -30,13 +30,15 @@ All pictures show simulated flights.
 receiver's frequency cannot be set from the app. The landing prediction has been
 tested on simulated flights only ([results](docs/landing-estimator.md)).
 
-To try it from source, install Rust from https://rustup.rs and run
+**[Download the latest release](https://github.com/RodeanAzari/MARS-Ground-Station/releases/latest)**
+for Windows, macOS or Linux. To try it from source instead, install Rust from https://rustup.rs and run
 `cargo run --release -- simulate --speed 5` in the project folder.
 
 ## Install on Windows
 
-You need `mars-<version>-windows-x64.zip` and nothing else. Ask the team for it,
-or build it with `scripts/package.ps1`.
+You need `mars-<version>-windows-x64.zip` from the
+[latest release](https://github.com/RodeanAzari/MARS-Ground-Station/releases/latest)
+and nothing else.
 
 1. Right-click the zip, choose **Extract All**, and open the extracted folder,
    the one that contains `mars.exe`.
@@ -46,7 +48,8 @@ or build it with `scripts/package.ps1`.
 
 Double-clicking `mars.exe` only flashes a window. It has to be started from a
 terminal. If Windows says it protected your PC, choose **More info**, then **Run
-anyway**: the program is not signed. Do that only with a copy from the team.
+anyway**: the program is not signed. Do that only with a copy from this page or
+the team.
 
 All commands below are for that terminal. Everything mars writes goes into the
 same folder. macOS and Linux are described at the end.
