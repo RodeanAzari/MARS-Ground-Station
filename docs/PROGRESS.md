@@ -30,14 +30,14 @@ milestone 6 waits for the tripod receiver.
 
 ## Verified state
 
-On 2026-12-23, Windows only: 151 tests pass, and `cargo fmt --check` and
-`cargo clippy --all-targets -- -D warnings` are clean.
+On 2026-12-24: tests, `cargo fmt --check` and `cargo clippy` pass on Windows,
+macOS and Linux in GitHub's CI (https://github.com/RodeanAzari/MARS-Ground-Station).
 
 Not verified:
 
 - Real serial hardware, including the Feather prototype
-- macOS and Linux: `.github/workflows/ci.yml` and `release.yml` have never run (no git
-  remote)
+- macOS and Linux beyond the automatic tests: nobody has used the app there
+- `.github/workflows/release.yml` has never run. It starts with a version tag
 - Google Earth following a flight: run `cargo run -- simulate --speed 5` and
   open `map-simulation\open_me.kml`
 - OpenRocket or RocketPy trajectories: none in the project yet

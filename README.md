@@ -143,7 +143,7 @@ Simulated flights are recorded in `logs-simulation`, never in `logs`.
 
 ## macOS and Linux
 
-These builds have not been tested yet. Extract the `.tar.gz`, open a terminal in
+The automatic tests pass on both, but nobody has used the app there yet. Extract the `.tar.gz`, open a terminal in
 the folder and type `./mars` instead of `.\mars`.
 
 - macOS blocks programs that are not signed. Allow it once with

@@ -60,8 +60,9 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-`.github/workflows/ci.yml` runs the same on Windows, macOS and Linux once the
-repository is on GitHub.
+`.github/workflows/ci.yml` runs the same on Windows, macOS and Linux after every
+push. It uses the newest Rust, so it can report lints that your version does not
+know yet.
 
 ## Make a release
 
