@@ -7,7 +7,8 @@ acceptance checks and wait for the owner.
 ## Current position
 
 Milestones 1 to 5 are built and committed. The owner accepted milestone 5 on
-2026-12-23. Milestone 6 or 7 is next.
+2026-12-23. Milestone 7 is built and waits for the test on a clean laptop;
+milestone 6 waits for the tripod receiver.
 
 | # | Milestone | State |
 | --- | --- | --- |
@@ -17,23 +18,26 @@ Milestones 1 to 5 are built and committed. The owner accepted milestone 5 on
 | 4 | Map, alarms, export | Done, except the check in Google Earth |
 | 5 | Landing estimator | Done; results in `docs/landing-estimator.md` |
 | 6 | Real receiver, frequency control | Not started; needs the tripod receiver |
-| 7 | Release builds, README, handover | Not started |
+| 7 | Release builds, README, handover | Built for Windows; not tried on a clean laptop |
 
 ## Next steps
 
-1. Milestone 6 if the tripod receiver is available, otherwise milestone 7.
-2. When there is an OpenRocket or RocketPy trajectory: feed it through the
+1. A teammate installs `dist\mars-0.1.0-windows-x64.zip` on a laptop without Rust,
+   following only the README. Fix whatever they stumble over.
+2. Milestone 6 when the tripod receiver is available.
+3. When there is an OpenRocket or RocketPy trajectory: feed it through the
    estimator, as section 9 asks. The simulator is the only source so far.
 
 ## Verified state
 
-On 2026-12-23, Windows only: 150 tests pass, and `cargo fmt --check` and
+On 2026-12-23, Windows only: 151 tests pass, and `cargo fmt --check` and
 `cargo clippy --all-targets -- -D warnings` are clean.
 
 Not verified:
 
 - Real serial hardware, including the Feather prototype
-- macOS and Linux: `.github/workflows/ci.yml` has never run (no git remote)
+- macOS and Linux: `.github/workflows/ci.yml` and `release.yml` have never run (no git
+  remote)
 - Google Earth following a flight: run `cargo run -- simulate --speed 5` and
   open `map-simulation\open_me.kml`
 - OpenRocket or RocketPy trajectories: none in the project yet

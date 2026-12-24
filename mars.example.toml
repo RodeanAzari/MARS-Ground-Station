@@ -1,0 +1,37 @@
+# Settings for the MARS ground station. Copy this file to mars.toml, in the
+# folder you start mars from, and remove the # in front of the lines you set.
+# Every value is optional. A misspelled name is reported as an error.
+
+[site]
+# Where the tripod stands, in degrees, and the height of the ground in metres
+# above mean sea level. Or press t on the dashboard while the rocket is on the
+# pad, which uses the rocket's own position instead.
+# tripod_lat = 48.4758
+# tripod_lon = -81.3305
+# elevation_m = 295
+
+[tracker]
+# Our tracker's number. Without it, mars follows the first tracker it hears,
+# which may be another team's.
+# unit_id = 7
+# Main parachute: opening height above ground in metres and descent rate in m/s.
+# Without both, the landing area is wrong until the main parachute is open.
+# main_deploy_agl_m = 300
+# main_descent_rate_ms = 6
+
+[landing]
+# "line_fit", "kalman" or "off"
+method = "line_fit"
+
+[alarms]
+packet_age_s = 10
+battery_low_v = 3.50
+
+[gonogo]
+min_sats = 6
+max_fix_age_s = 5
+max_packet_age_s = 5
+max_loss_percent = 10
+battery_min_v = 3.90
+# Set this after the range test. Until then the signal is shown but not judged.
+# min_rssi_dbm = -110

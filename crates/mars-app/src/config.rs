@@ -237,6 +237,32 @@ mod tests {
         );
     }
 
+    /// The file we hand out must work, as it is and with every line enabled.
+    #[test]
+    fn the_example_file_is_valid_and_shows_the_defaults() {
+        let example = include_str!("../../../mars.example.toml");
+        let config = Config::parse(example).unwrap();
+        assert_eq!(config.state().unwrap(), StateConfig::default());
+        assert_eq!(config.limits(), Limits::default());
+        assert_eq!(config.alarm_limits(), AlarmLimits::default());
+        let default = Config::default().landing().unwrap();
+        assert_eq!(config.landing().unwrap(), default);
+
+        let enabled: Vec<&str> = example
+            .lines()
+            .map(|line| match line.strip_prefix("# ") {
+                Some(setting) if setting.contains(" = ") => setting,
+                _ => line,
+            })
+            .collect();
+        let config = Config::parse(&enabled.join("\n")).unwrap();
+        let state = config.state().unwrap();
+        assert!(state.unit_id.is_some() && state.tripod.is_some());
+        assert!(state.site_elevation_m.is_some());
+        assert!(config.landing().unwrap().unwrap().main.is_some());
+        assert!(config.limits().min_rssi_dbm.is_some());
+    }
+
     #[test]
     fn mistakes_are_reported() {
         for bad in [

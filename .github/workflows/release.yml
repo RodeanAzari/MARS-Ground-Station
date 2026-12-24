@@ -1,0 +1,51 @@
+# Push a tag such as v0.1.0 to build all systems and publish a GitHub release.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, name: windows-x64 }
+          - { os: macos-latest, target: aarch64-apple-darwin, name: macos-arm64 }
+          - { os: macos-latest, target: x86_64-apple-darwin, name: macos-x64 }
+          # musl: runs on any Linux, whatever its C library
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, name: linux-x64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+      - run: rustup default stable
+      - run: cargo test --locked
+      - name: Tag and version must agree
+        shell: bash
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - if: runner.os == 'Windows'
+        run: powershell -ExecutionPolicy Bypass -File scripts\package.ps1
+      - if: runner.os != 'Windows'
+        run: |
+          cargo build --release --locked --target ${{ matrix.target }}
+          name="mars-${GITHUB_REF_NAME#v}-${{ matrix.name }}"
+          mkdir -p "dist/$name/docs"
+          cp "target/${{ matrix.target }}/release/mars" README.md mars.example.toml "dist/$name"
+          cp docs/handover.md docs/packet-format.md docs/landing-estimator.md "dist/$name/docs"
+          tar -czf "dist/$name.tar.gz" -C dist "$name"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
