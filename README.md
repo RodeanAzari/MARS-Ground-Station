@@ -1,16 +1,42 @@
-# MARS ground station
+# MARS Ground Station
 
-Runs on the laptop at the launch site. It receives the rocket's position from the
-tripod receiver over USB, records everything, shows it in a terminal, and
-predicts where the rocket will land. It needs no internet.
+[![CI](https://github.com/RodeanAzari/MARS-Ground-Station/actions/workflows/ci.yml/badge.svg)](https://github.com/RodeanAzari/MARS-Ground-Station/actions/workflows/ci.yml)
+
+A terminal app that tracks a student rocket. MARS is a GPS tracker built by the
+WE Rocketry avionics sub-team for Launch Canada. The tracker in the rocket sends
+its position over 915 MHz LoRa every 2 seconds. A receiver on a tripod passes it
+over USB to a laptop, and this app runs on that laptop.
+
+![The dashboard during descent: altitude, position, radio signal and predicted landing area](docs/images/descent.png)
+
+- **Records first.** Every byte is written to disk before anything decodes it,
+  so a flight can always be replayed.
+- **Go/no-go screen** for the pad. Missing data is never GO.
+- **Alarms** for lost packets, lost GPS, low battery, a failed log or an
+  unplugged cable.
+- **Landing area** predicted during descent.
+- **Live map** in Google Earth.
+- **Report export** as CSV, JSON and plots.
+- **Built-in flight simulator**, so you can try all this without a rocket.
+- Needs no internet at the launch site.
+
+| Go/no-go screen | Exported plot |
+| --- | --- |
+| ![Go/no-go checks, all GO](docs/images/go-no-go.png) | ![Altitude over time](docs/images/altitude.svg) |
+
+All pictures show simulated flights.
 
 **Not finished yet:** `mars live` has not been tried with real hardware, and the
 receiver's frequency cannot be set from the app. The landing prediction has been
-tested on simulated flights only.
+tested on simulated flights only ([results](docs/landing-estimator.md)).
+
+To try it from source, install Rust from https://rustup.rs and run
+`cargo run --release -- simulate --speed 5` in the project folder.
 
 ## Install on Windows
 
-You need `mars-<version>-windows-x64.zip` and nothing else.
+You need `mars-<version>-windows-x64.zip` and nothing else. Ask the team for it,
+or build it with `scripts/package.ps1`.
 
 1. Right-click the zip, choose **Extract All**, and open the extracted folder,
    the one that contains `mars.exe`.
@@ -125,7 +151,9 @@ the folder and type `./mars` instead of `.\mars`.
 - Linux: if the port cannot be opened, add yourself to the `dialout` group with
   `sudo usermod -aG dialout $USER`, then log out and in again.
 
-## Build it yourself
+## More
 
-Install Rust from https://rustup.rs, then run `cargo run -- simulate` in the
-project folder. To change the program, read `docs/handover.md` first.
+- [Handover guide](docs/handover.md): how the code is built. Read it before you
+  change something.
+- [Packet and frame format](docs/packet-format.md)
+- [Landing estimator: method and results](docs/landing-estimator.md)

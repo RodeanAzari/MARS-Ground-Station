@@ -32,7 +32,7 @@ jobs:
           name="mars-${GITHUB_REF_NAME#v}-${{ matrix.name }}"
           mkdir -p "dist/$name/docs"
           cp "target/${{ matrix.target }}/release/mars" README.md mars.example.toml "dist/$name"
-          cp docs/handover.md docs/packet-format.md docs/landing-estimator.md "dist/$name/docs"
+          cp -r docs/images docs/handover.md docs/packet-format.md docs/landing-estimator.md "dist/$name/docs"
           tar -czf "dist/$name.tar.gz" -C dist "$name"
       - uses: actions/upload-artifact@v4
         with:

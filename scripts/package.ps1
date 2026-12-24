@@ -20,5 +20,6 @@ if (Test-Path $folder) { Remove-Item -Recurse -Force $folder }
 New-Item -ItemType Directory -Force "$folder\docs" | Out-Null
 Copy-Item $exe, README.md, mars.example.toml $folder
 Copy-Item docs\handover.md, docs\packet-format.md, docs\landing-estimator.md "$folder\docs"
+Copy-Item -Recurse docs\images "$folder\docs"
 Compress-Archive -Force -Path $folder -DestinationPath "dist\$name.zip"
 Write-Output "wrote dist\$name.zip"
