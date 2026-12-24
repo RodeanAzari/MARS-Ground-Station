@@ -88,13 +88,13 @@ impl Loss {
     /// Fraction lost, 0 to 1. `None` before the first packet.
     pub fn overall(&self) -> Option<f64> {
         let sent = self.received + self.lost;
-        (sent > 0).then(|| self.lost as f64 / sent as f64)
+        (sent > 0).then_some(self.lost as f64 / sent as f64)
     }
 
     /// Fraction lost of the last [`RECENT_PACKETS`] sent.
     pub fn recent(&self) -> Option<f64> {
         let lost = self.recent.iter().filter(|&&lost| lost).count();
-        (!self.recent.is_empty()).then(|| lost as f64 / self.recent.len() as f64)
+        (!self.recent.is_empty()).then_some(lost as f64 / self.recent.len() as f64)
     }
 }
 

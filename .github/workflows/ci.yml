@@ -12,4 +12,6 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
       - run: cargo +stable fmt --check
       - run: cargo +stable clippy --all-targets --locked -- -D warnings
-      - run: cargo +stable test --locked
+      # Every new Rust release can bring new lints. They must not hide the tests.
+      - if: ${{ !cancelled() }}
+        run: cargo +stable test --locked
