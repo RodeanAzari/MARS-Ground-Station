@@ -1,8 +1,8 @@
 # Handover guide
 
 For whoever maintains the ground station next. You need basic Rust. The README
-explains how to use the program, and `MARS_Ground_Station_Spec.md` (in the
-repository) says what it must do and why.
+explains how to use the program, and `MARS_Ground_Station_Spec.md` (not
+published, ask the team for it) says what it must do and why.
 
 ## How data flows
 

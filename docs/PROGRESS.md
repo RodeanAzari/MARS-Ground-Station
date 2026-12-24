@@ -1,7 +1,7 @@
 # Progress — updated 2026-12-23
 
 Rewrite this file as work moves on; don't append to it. The specification is
-`MARS_Ground_Station_Spec.md`. Work one milestone at a time, then stop, show the
+`MARS_Ground_Station_Spec.md` (local only, not in git). Work one milestone at a time, then stop, show the
 acceptance checks and wait for the owner.
 
 ## Current position

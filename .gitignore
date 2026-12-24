@@ -8,3 +8,5 @@
 /logs-simulation
 /dist
 /mars.toml
+# Kept by the team, not published
+/MARS_Ground_Station_Spec.md
